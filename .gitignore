@@ -1,25 +1,23 @@
-# Godot 4.2+ specific ignores
-~*.dll
-
 # Godot 4+ specific ignores
 .godot/
 .nomedia
-
-# Godot-specific ignores
 .import/
 export.cfg
 export_credentials.cfg
 *.tmp
-
-# Imported translations (automatically generated from CSV files)
 *.translation
-
-# Mono-specific ignores
+~*.dll
 .mono/
 data_*/
 mono_crash.*.json
 
-# Export outputs
+# Export outputs (keep portable Aseprite binary)
 *.exe
-# Uncomment if your project does not version PCK files as runtime dependencies.
-# *.pck
+!tools/aseprite/aseprite.exe
+
+# Local AI / Python / logs / secrets
+.integration/
+.venv/
+*.log
+.env
+.env.*
