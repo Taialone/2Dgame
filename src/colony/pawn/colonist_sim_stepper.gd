@@ -239,8 +239,8 @@ static func mount_pawn_to_vehicle(map: Node2D, c_pawn: ColonistPawn, veh: Dictio
 	c_pawn.mounted_vehicle_tex = String(veh.get("tex_id", "motorbike_red"))
 	c_pawn.mounted_vehicle_flip = bool(veh.get("flip", false))
 	c_pawn.pending_mount_vehicle = {}
-	var vlabel := "xe máy" if c_pawn.mounted_vehicle_tex.begins_with("motorbike_") else "ô tô"
-	map.last_event_msg = "%s đã lên %s ([X] hoặc chuột phải vào mình để xuống)" % [c_pawn.display_name, vlabel]
+	var vlabel := "motorbike" if c_pawn.mounted_vehicle_tex.begins_with("motorbike_") else "car"
+	map.last_event_msg = "%s mounted %s ([X] or Right-Click self to dismount)" % [c_pawn.display_name, vlabel]
 	map.queue_redraw()
 
 
@@ -257,7 +257,7 @@ static func dismount_pawn(map: Node2D, c_pawn: ColonistPawn) -> void:
 		"flip": c_pawn.mounted_vehicle_flip,
 	}
 	c_pawn.clear_mount()
-	map.last_event_msg = "%s đã xuống xe" % c_pawn.display_name
+	map.last_event_msg = "%s dismounted vehicle" % c_pawn.display_name
 	map.queue_redraw()
 
 
@@ -275,7 +275,7 @@ static func loot_crate_entity(map: Node2D, c_pawn: ColonistPawn, ent: Dictionary
 		return {"ok": false}
 	var eid := String(ent.get("entity_id", ""))
 	if eid == "" or bool(ent.get("looted", false)):
-		map.last_event_msg = "Hòm đồ đã trống."
+		map.last_event_msg = "Crate is already empty."
 		return {"ok": false}
 	var items: Array = ent.get("items", []) if (ent.has("items") and not (ent.get("items", []) as Array).is_empty()) else ent.get("default_items", [])
 	var taken: Array[String] = []
@@ -284,7 +284,7 @@ static func loot_crate_entity(map: Node2D, c_pawn: ColonistPawn, ent: Dictionary
 		map.sim.player_inventory.append(s)
 		taken.append(s)
 	map.sim.streamer.set_entity_delta(eid, {"looted": true, "items": []})
-	map.last_event_msg = "%s đã lấy từ hòm: %s" % [c_pawn.display_name, ", ".join(PackedStringArray(taken)) if not taken.is_empty() else "trống"]
+	map.last_event_msg = "%s looted from crate: %s" % [c_pawn.display_name, ", ".join(PackedStringArray(taken)) if not taken.is_empty() else "empty"]
 	map._invalidate_terrain_cache()
 	map.queue_redraw()
 	return {"ok": true, "entity_id": eid, "items_taken": taken}

@@ -117,21 +117,22 @@ static func create_chunk_static_body(
 ## Locally rebuilds collider data + StaticBody2D and increments navigation revision
 ## whenever a wall/door/blocking structure is constructed or deconstructed.
 static func rebuild_chunk_collider_and_nav(
-	sim: WorldSimulation,
+	sim: RefCounted,
 	chunk_key: ChunkKey,
 	physics_root: Node2D = null,
 	chunk_bodies: Dictionary = {}
 ) -> bool:
-	if sim == null or sim.streamer == null or chunk_key == null:
+	var streamer: ChunkStreamer = sim.get("streamer") as ChunkStreamer if sim != null else null
+	if sim == null or streamer == null or chunk_key == null:
 		return false
 	var cid := chunk_key.to_id()
-	var chunk := sim.streamer.get_chunk(chunk_key.region_id, chunk_key.cx, chunk_key.cy, chunk_key.floor_id)
+	var chunk: ChunkData = streamer.get_chunk(chunk_key.region_id, chunk_key.cx, chunk_key.cy, chunk_key.floor_id)
 	if chunk == null:
 		return false
 
-	var col_data := build_collision_data(chunk, sim.streamer.get_chunk_blocking_locals(cid))
-	if sim.streamer is AsyncChunkStreamer:
-		(sim.streamer as AsyncChunkStreamer).chunk_colliders[cid] = col_data
+	var col_data := build_collision_data(chunk, streamer.get_chunk_blocking_locals(cid))
+	if streamer.get("chunk_colliders") is Dictionary:
+		(streamer.get("chunk_colliders") as Dictionary)[cid] = col_data
 
 	if physics_root != null:
 		if chunk_bodies.has(cid):
@@ -139,14 +140,15 @@ static func rebuild_chunk_collider_and_nav(
 			if is_instance_valid(old_body):
 				old_body.queue_free()
 			chunk_bodies.erase(cid)
+		var fo: FloatingOrigin = sim.get("floating_origin") as FloatingOrigin
 		var new_body := create_chunk_static_body(
 			chunk,
 			col_data,
-			sim.floating_origin.origin_east_mm,
-			sim.floating_origin.origin_north_mm
+			fo.origin_east_mm,
+			fo.origin_north_mm
 		)
 		physics_root.add_child(new_body)
 		chunk_bodies[cid] = new_body
 
-	sim.nav_revision += 1
+	sim.set("nav_revision", int(sim.get("nav_revision")) + 1)
 	return true

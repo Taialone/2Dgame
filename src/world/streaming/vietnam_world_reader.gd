@@ -4,8 +4,8 @@ extends RefCounted
 ## - Streams real-world OpenStreetMap streets, buildings, water & parks on-demand with local cache.
 ## - Preserves optional offline Vietnam OSM vectors when present, and procedural 1:1 fallback everywhere.
 
-const Coordinates := preload("res://src/world/core/uit_coordinates.gd")
-const OsmStreamer := preload("res://src/world/streaming/osm_on_demand_streamer.gd")
+const Coordinates = preload("res://src/world/core/uit_coordinates.gd")
+const OsmStreamer = preload("res://src/world/streaming/osm_on_demand_streamer.gd")
 
 const INDEX := "res://data/packs/vietnam_vectors.idx"
 const VECTORS := "res://data/packs/vietnam_vectors.bin"
@@ -35,6 +35,8 @@ var _coast_index: PackedByteArray
 var _coast_count: int = 0
 
 var _country_iso_by_id: Dictionary = {}
+var _country_id_by_iso: Dictionary = {}
+var _playable_by_country: Dictionary = {}
 var _country_biome_by_id: Dictionary = {}
 var _vn_country_id: int = -1
 var _city_hubs_m: Array[Dictionary] = []
@@ -61,6 +63,8 @@ func _init() -> void:
 			var cid := int(c_dict.get("id", 0))
 			var iso := String(c_dict.get("iso", ""))
 			_country_iso_by_id[cid] = iso
+			if iso != "":
+				_country_id_by_iso[iso] = cid
 			_country_biome_by_id[cid] = String(c_dict.get("biome", "temperate"))
 			if iso == "VNM":
 				_vn_country_id = cid
@@ -113,6 +117,17 @@ func _load_asia_land_bin() -> void:
 	_playable_cells = f.get_buffer(len_play).decompress(_playable_count * 4, FileAccess.COMPRESSION_DEFLATE)
 	_coast_index = f.get_buffer(_coast_count * 20)
 	extent = Rect2i(_bx_min * 16384, _by_min * 16384, _grid_w * 16384, _grid_h * 16384)
+	_playable_by_country.clear()
+	if not _macro_country.is_empty():
+		for i in _playable_count:
+			var p := i * 4
+			var gx := _playable_cells.decode_s16(p)
+			var gy := _playable_cells.decode_s16(p + 2)
+			if gx >= 0 and gy >= 0 and gx < _grid_w and gy < _grid_h:
+				var mcid := _macro_country[gy * _grid_w + gx]
+				if not _playable_by_country.has(mcid):
+					_playable_by_country[mcid] = []
+				(_playable_by_country[mcid] as Array).append(Vector2i(_bx_min + gx, _by_min + gy))
 
 
 func get_country_id_at_chunk(cx: int, cy: int) -> int:
@@ -186,16 +201,28 @@ func _read_coast_mask_from_bin(bx: int, by: int) -> PackedByteArray:
 	return PackedByteArray()
 
 
-func random_spawn(rng: RandomNumberGenerator, decorate: bool) -> WorldPosition:
+func random_spawn(rng: RandomNumberGenerator, decorate: bool, country_iso: String = "") -> WorldPosition:
 	if _playable_count <= 0:
 		return WorldPosition.new("vietnam", 1005500, 1275500, 0)
-	for _attempt in 160:
-		var idx := rng.randi_range(0, _playable_count - 1)
-		var p := idx * 4
-		var bx := _bx_min + _playable_cells.decode_s16(p)
-		var by := _by_min + _playable_cells.decode_s16(p + 2)
+	var target_cid: int = int(_country_id_by_iso.get(country_iso, -1)) if country_iso != "" else -1
+	var pool: Array = _playable_by_country.get(target_cid, []) as Array if target_cid > 0 else []
+	var max_attempts := 320 if target_cid > 0 else 160
+	for _attempt in max_attempts:
+		var bx := 0
+		var by := 0
+		if not pool.is_empty():
+			var cell := pool[rng.randi_range(0, pool.size() - 1)] as Vector2i
+			bx = cell.x
+			by = cell.y
+		else:
+			var idx := rng.randi_range(0, _playable_count - 1)
+			var p := idx * 4
+			bx = _bx_min + _playable_cells.decode_s16(p)
+			by = _by_min + _playable_cells.decode_s16(p + 2)
 		var cx := (bx << 8) + rng.randi_range(0, 255)
 		var cy := (by << 8) + rng.randi_range(0, 255)
+		if target_cid > 0 and get_country_id_at_chunk(cx, cy) != target_cid:
+			continue
 		if not is_land_chunk(cx, cy) or not is_land_chunk(cx + 1, cy) or not is_land_chunk(cx - 1, cy) or not is_land_chunk(cx, cy + 1) or not is_land_chunk(cx, cy - 1):
 			continue
 		var lx := rng.randi_range(4, 59)
@@ -206,6 +233,17 @@ func random_spawn(rng: RandomNumberGenerator, decorate: bool) -> WorldPosition:
 		var t := chunk.get_tile(lx, ly)
 		if t in [LAND_KIND.GRASS, LAND_KIND.ROAD, LAND_KIND.BRIDGE]:
 			return WorldPosition.new("vietnam", (cx * 64 + lx) * 1000 + 500, (cy * 64 + ly) * 1000 + 500, 0)
+	if country_iso != "":
+		for hub: Dictionary in _city_hubs_m:
+			if String(hub.get("iso", "")) == country_iso:
+				var hx := floori(float(hub["x_m"]))
+				var hy := floori(float(hub["y_m"]))
+				var hchunk := read_chunk(ChunkKey.new("vietnam", hx >> 6, hy >> 6, 0))
+				for ry in range(4, 60):
+					for rx in range(4, 60):
+						var ht := hchunk.get_tile(rx, ry)
+						if ht in [LAND_KIND.GRASS, LAND_KIND.ROAD, LAND_KIND.BRIDGE]:
+							return WorldPosition.new("vietnam", ((hx >> 6) * 64 + rx) * 1000 + 500, ((hy >> 6) * 64 + ry) * 1000 + 500, 0)
 	return WorldPosition.new("vietnam", 1005500, 1275500, 0)
 
 
@@ -296,15 +334,18 @@ func _read_vietnam_osm_chunk(key: ChunkKey) -> ChunkData:
 						draw_layers[l_idx].append({"data": data, "offset": offset})
 
 	var asia_origin := Vector2i(key.cx * 64, key.cy * 64)
-	for layer: Array in draw_layers:
-		for item: Dictionary in layer:
-			_rasterize_affine(chunk, asia_origin, item["data"] as PackedByteArray, int(item["offset"]), ua, d1, d2, inv_det)
+	var road_buffer := PackedByteArray()
+	for l_idx in draw_layers.size():
+		if l_idx == 3 and not (draw_layers[3] as Array).is_empty():
+			road_buffer = OsmStreamer.build_road_buffer_mask(chunk)
+		for item: Dictionary in draw_layers[l_idx]:
+			_rasterize_affine(chunk, asia_origin, item["data"] as PackedByteArray, int(item["offset"]), ua, d1, d2, inv_det, road_buffer)
 	return chunk
 
 
 func _generate_asia_proc_chunk(key: ChunkKey, cid: int) -> ChunkData:
 	var iso := String(_country_iso_by_id.get(cid, "ASIA"))
-	var biome := String(_country_biome_by_id.get(cid, "temperate"))
+	var _biome := String(_country_biome_by_id.get(cid, "temperate"))
 	var cx := key.cx
 	var cy := key.cy
 	var mx := float(cx * 64 + 32)
@@ -450,7 +491,8 @@ func _rasterize_affine(
 	ua: Vector2,
 	d1: Vector2,
 	d2: Vector2,
-	inv_det: float
+	inv_det: float,
+	road_buffer: PackedByteArray = PackedByteArray()
 ) -> void:
 	var kind := raw[offset]
 	var radius := maxf(0.72, raw[offset + 1] * 0.5)
@@ -460,32 +502,16 @@ func _rasterize_affine(
 	for i in n:
 		var p := offset + 32 + i * 8
 		coords[i] = _utm_pt_to_local(float(raw.decode_s32(p)), float(raw.decode_s32(p + 4)), ua, d1, d2, inv_det)
-	if kind >= 4:
-		_fill_polygon(chunk, coords, LAND_KIND.FLOOR if kind == 4 else LAND_KIND.WATER)
-		if kind == 5:
-			return
-		var b_min := _utm_pt_to_local(float(raw.decode_s32(offset + 16)), float(raw.decode_s32(offset + 20)), ua, d1, d2, inv_det)
-		var b_max := _utm_pt_to_local(float(raw.decode_s32(offset + 24)), float(raw.decode_s32(offset + 28)), ua, d1, d2, inv_det)
-		var bounds := [
-			asia_origin.x + floori(minf(b_min.x, b_max.x)) + 1,
-			asia_origin.y + floori(minf(b_min.y, b_max.y)) + 1,
-			asia_origin.x + ceili(maxf(b_min.x, b_max.x)) - 1,
-			asia_origin.y + ceili(maxf(b_min.y, b_max.y)) - 1,
-		]
+	if kind == 5:
+		_fill_polygon(chunk, coords, LAND_KIND.WATER)
+		return
+	if kind == 4:
+		var local_pts: Array[Vector2] = []
+		local_pts.resize(coords.size())
+		for i in coords.size():
+			local_pts[i] = coords[i]
 		var eid := "way/%d" % raw.decode_s64(offset + 8)
-		chunk.add_entity({"kind": "building", "entity_id": eid, "bounds": bounds})
-		for i in range(1, n):
-			_stroke(chunk, coords[i - 1], coords[i], 0.75, LAND_KIND.WALL)
-		var door := Vector2i(((coords[0] + coords[1]) * 0.5).floor())
-		if Rect2i(0, 0, 64, 64).has_point(door):
-			chunk.set_tile(door.x, door.y, LAND_KIND.DOOR_CLOSED)
-			chunk.add_entity({
-				"kind": "door",
-				"entity_id": eid + "/door",
-				"tile_x": door.x + asia_origin.x,
-				"tile_y": door.y + asia_origin.y,
-				"default_open": false,
-			})
+		OsmStreamer.rasterize_massed_building_local(chunk, asia_origin.x, asia_origin.y, local_pts, eid, {}, road_buffer)
 		return
 	var tile := LAND_KIND.BRIDGE if kind == 3 else (LAND_KIND.WATER if kind == 2 else LAND_KIND.ROAD)
 	for i in range(1, n):

@@ -199,7 +199,7 @@ func trigger_wanderer_joins(
 		"wanderer": new_pawn,
 	}
 	if as_candidate:
-		ev["message"] = "%s (%s) đang lang thang gần căn cứ và xin gia nhập! (Bấm để tiếp nhận)" % [new_pawn.display_name, new_pawn.role_title]
+		ev["message"] = "%s (%s) is wandering nearby and wants to join! (Click badge to accept)" % [new_pawn.display_name, new_pawn.role_title]
 	else:
 		ev["colonist"] = new_pawn
 		ev["message"] = "%s (%s) arrived at the colony and wants to join!" % [new_pawn.display_name, new_pawn.role_title]

@@ -326,13 +326,13 @@ static func _step_haul_item(
 			ticket.status = JobTicket.Status.CANCELLED
 			pawn.current_job_id = ""
 			pawn.state = ColonistPawn.State.IDLE
-			return {"world_changed": false, "event_msg": "Không có ô kho (Stockpile) trống để cất đồ."}
+			return {"world_changed": false, "event_msg": "No free Stockpile tile available to store items."}
 
 		var dest_free := zones.get_tile_capacity_free(dest, sim, pawn.pos.floor_id)
 		var max_carry := mini(ColonistPawn.MAX_CARRY_CAPACITY, dest_free)
 		if max_carry <= 0:
 			_defer_job(pawn, ticket)
-			return {"world_changed": false, "event_msg": "Ô kho đích đã đầy (sức chứa tối đa)."}
+			return {"world_changed": false, "event_msg": "Target Stockpile tile is full (max capacity)."}
 
 		var item_count := int(item["count"])
 		var take_count := mini(item_count, max_carry)

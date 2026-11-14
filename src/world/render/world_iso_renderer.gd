@@ -299,12 +299,69 @@ static func draw_orders_and_build_cursor(map: Node2D, vp: Vector2) -> void:
 			tint = Color("ef7163")
 	else:
 		var bp: Dictionary = map.blueprints.get_blueprint_at(map.sim.region_id, tile, floor_id)
-		if not bp.is_empty():
+		if map.placement != "":
+			var start: Vector2i = map.designation_start_tile if map.selecting else tile
+			var min_t := start.min(tile)
+			var max_t := start.max(tile)
+			var rect_w := max_t.x - min_t.x + 1
+			var rect_h := max_t.y - min_t.y + 1
+			var area := rect_w * rect_h
+			if map.placement == "chop_tree":
+				tint = Color("6ee88a")
+				var hit_trees: Array[Vector2i] = []
+				if map.selecting:
+					var drag_box := Rect2(map.select_start, map.select_end - map.select_start).abs()
+					hit_trees = ColonyJobScanner.find_trees_in_screen_box(map, drag_box, min_t, max_t, floor_id)
+				else:
+					hit_trees = ColonyJobScanner.find_trees_near_screen_pos(map, mouse, floor_id)
+				for t_t: Vector2i in hit_trees:
+					map._draw_designation(t_t, Color(0.35, 0.92, 0.45, 0.55))
+				if hit_trees.is_empty():
+					map._draw_designation(tile, Color(0.9, 0.7, 0.3, 0.28))
+				lines.assign(["Chop Trees [C] · %d tree(s) targeted" % hit_trees.size(), "Click or drag over trees · Right-Click / Esc: Cancel"])
+			elif map.placement == "deconstruct" or map.placement == "cancel":
+				tint = Color("ef9b52") if map.placement == "deconstruct" else Color("ef7163")
+				if area <= 900:
+					for ty in range(min_t.y, max_t.y + 1):
+						for tx in range(min_t.x, max_t.x + 1):
+							map._draw_designation(Vector2i(tx, ty), Color(tint, 0.38))
+				var tool_lbl := "Deconstruct [Del]" if map.placement == "deconstruct" else "Cancel Orders"
+				lines.assign(["%s · %dx%d (%d tiles)" % [tool_lbl, rect_w, rect_h, area], "Click or drag region · Right-Click / Esc: Exit"])
+			elif map.placement.begins_with("zone_"):
+				var z_lbl := "Stockpile Zone [P]"
+				tint = Color("e6a952")
+				if map.placement == "zone_growing":
+					z_lbl = "Growing Zone"
+					tint = Color("7ad46e")
+				elif map.placement == "zone_home":
+					z_lbl = "Home Zone [J]"
+					tint = Color("63e0e8")
+				elif map.placement == "zone_clear":
+					z_lbl = "Clear Zone"
+					tint = Color("ef7163")
+				if area <= 900:
+					for ty in range(min_t.y, max_t.y + 1):
+						for tx in range(min_t.x, max_t.x + 1):
+							map._draw_designation(Vector2i(tx, ty), Color(tint, 0.36))
+				lines.assign(["%s · %dx%d (%d tiles)" % [z_lbl, rect_w, rect_h, area], "Click or drag to paint · Right-Click / Esc: Exit"])
+		elif not bp.is_empty():
 			var missing := PackedStringArray()
 			var materials := BlueprintManager.get_missing_materials(bp)
 			for mat in materials:
 				missing.append("%d %s" % [int(materials[mat]), mat])
 			lines.assign([String(bp["label"]) + (" · Needs " + ", ".join(missing) if not missing.is_empty() else " · Materials delivered"), BlueprintManager.get_status(bp, map.scheduler, map.colonists, map.tactical_paused)])
+		elif map.pawn != null and not map.pawn.is_drafted:
+			var hover_trees: Array[Vector2i] = ColonyJobScanner.find_trees_near_screen_pos(map, mouse, floor_id)
+			if not hover_trees.is_empty():
+				tint = Color("8bd48b")
+				map._draw_designation(hover_trees[0], Color(0.35, 0.92, 0.45, 0.42))
+				lines.assign(["Tree (%d, %d)" % [hover_trees[0].x, hover_trees[0].y], "Right-Click to Chop immediately"])
+			else:
+				var gitems: Array = map.sim.get_ground_items_at_tile(tile, floor_id)
+				if not gitems.is_empty():
+					tint = Color("f5d27a")
+					var it_lbl := "%s (%d)" % [String(gitems[0].get("item_type", "Item")).capitalize(), int(gitems[0].get("count", 1))]
+					lines.assign([it_lbl, "Right-Click to Haul to Stockpile [P]"])
 	if lines.is_empty():
 		return
 	var width := 280.0

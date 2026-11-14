@@ -1,6 +1,6 @@
 extends SceneTree
 
-const MapScene = preload("res://scenes/world_m3_map.tscn")
+const HouseGen = preload("res://src/world/gameplay/procedural_house_generator.gd")
 var failures := 0
 
 
@@ -31,7 +31,7 @@ func click(scene: Node, point: Vector2, button: MouseButton, pressed: bool) -> v
 
 func run() -> void:
 	root.size = Vector2i(1440, 900)
-	var scene := MapScene.instantiate()
+	var scene := (load("res://scenes/world_m3_map.tscn") as PackedScene).instantiate()
 	scene.initial_position = WorldPosition.from_meters("vietnam", 1005.5, 1275.5)
 	root.add_child(scene)
 	scene.sim.streamer.wait_for_all_pending()
@@ -62,7 +62,7 @@ func run() -> void:
 	check(scene.camera_focus_world_pos.distance_meters_to(dest) == 0 and sim.player_pos.distance_meters_to(start) == 0, "Camera-only admin teleport")
 	var pair := _door_pair(stream)
 	if pair.is_empty():
-		ProceduralHouseGenerator.spawn_house_near_player(sim)
+		HouseGen.spawn_house_near_player(sim)
 		pair = _door_pair(stream)
 	check(not pair.is_empty(), "Building with a door available for navigation")
 	if not pair.is_empty():

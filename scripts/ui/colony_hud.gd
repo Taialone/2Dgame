@@ -14,26 +14,26 @@ enum ArchitectCategory {
 }
 
 const CATEGORIES: Array[Dictionary] = [
-	{"id": ArchitectCategory.ORDERS, "label": "Orders"},
-	{"id": ArchitectCategory.ZONES, "label": "Zones"},
-	{"id": ArchitectCategory.STRUCTURE, "label": "Structure"},
+	{"id": ArchitectCategory.ORDERS, "label": "Orders [C]"},
+	{"id": ArchitectCategory.ZONES, "label": "Zones [P]"},
+	{"id": ArchitectCategory.STRUCTURE, "label": "Build [B]"},
 	{"id": ArchitectCategory.FURNITURE, "label": "Furniture"},
 ]
 
 const TOOLS_BY_CATEGORY: Dictionary = {
 	ArchitectCategory.ORDERS: [
-		{"id": "chop_tree", "label": "Chop Trees"},
-		{"id": "deconstruct", "label": "Deconstruct"},
+		{"id": "chop_tree", "label": "Chop Trees [C]"},
+		{"id": "deconstruct", "label": "Deconstruct [Del]"},
 		{"id": "cancel", "label": "Cancel"},
 	],
 	ArchitectCategory.ZONES: [
-		{"id": "zone_stockpile", "label": "Stockpile"},
+		{"id": "zone_stockpile", "label": "Stockpile [P]"},
 		{"id": "zone_growing", "label": "Growing Zone"},
-		{"id": "zone_home", "label": "Home Zone"},
+		{"id": "zone_home", "label": "Home Zone [J]"},
 		{"id": "zone_clear", "label": "Clear Zone"},
 	],
 	ArchitectCategory.STRUCTURE: [
-		{"id": "bp_wood_wall", "label": "Wood Wall (5W)"},
+		{"id": "bp_wood_wall", "label": "Wood Wall [B] (5W)"},
 		{"id": "bp_metal_wall", "label": "Metal Wall (5S)"},
 		{"id": "bp_wood_door", "label": "Wood Door (6W)"},
 		{"id": "bp_wood_floor", "label": "Wood Floor (2W)"},
@@ -183,7 +183,7 @@ func draw_colonist_bar(
 		canvas.draw_rect(w_rect, Color(0.22, 0.16, 0.04, 0.92))
 		canvas.draw_rect(w_rect, Color("ffdd66"), false, 1.2)
 		canvas.draw_string(font, Vector2(w_x + 8.0, top_y + 20.0), "+ %s" % w_first.display_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("ffdd66"))
-		canvas.draw_string(font, Vector2(w_x + 8.0, top_y + 36.0), "[Gia nhập]", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("e0dfca"))
+		canvas.draw_string(font, Vector2(w_x + 8.0, top_y + 36.0), "[Accept]", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("e0dfca"))
 		_colonist_rects.append({"rect": w_rect, "is_wanderer": true, "pawn": w_first})
 
 	var speed_label := "PAUSED [Space]" if is_tactical_paused else "SPEED %.0fx [1/2/3]" % sim_time_scale
@@ -273,7 +273,7 @@ func draw_colonist_needs(
 		canvas.draw_rect(Rect2(84.0, y - 9.0, 126.0 * ratio, 8.0), col)
 		canvas.draw_string(font, Vector2(216.0, y), String(b[2]), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, col)
 	var info_y: float = 464.0
-	var carry_str: String = "Vác: %s (%d/%d)" % [selected_pawn.carrying_item_id.capitalize(), selected_pawn.carrying_count, ColonistPawn.MAX_CARRY_CAPACITY] if selected_pawn.carrying_item_id != "" else "Không vác đồ (0/%d)" % ColonistPawn.MAX_CARRY_CAPACITY
+	var carry_str: String = "Carrying: %s (%d/%d)" % [selected_pawn.carrying_item_id.capitalize(), selected_pawn.carrying_count, ColonistPawn.MAX_CARRY_CAPACITY] if selected_pawn.carrying_item_id != "" else "Empty hands (0/%d)" % ColonistPawn.MAX_CARRY_CAPACITY
 	var carry_col: Color = Color("d8a962") if selected_pawn.carrying_item_id != "" else Color("97aaa4")
 	canvas.draw_string(font, Vector2(28, info_y), carry_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, carry_col)
 	info_y += 16.0
@@ -310,7 +310,7 @@ func draw_architect_bar(
 	_button_rects.clear()
 	var bar_y := viewport_size.y - 102.0
 	var x := 16.0
-	var cat_w := 98.0
+	var cat_w := 102.0
 	var btn_h := 28.0
 	var gap := 6.0
 
@@ -324,31 +324,43 @@ func draw_architect_bar(
 		_button_rects.append({"rect": rect, "kind": "category", "id": cid})
 		x += cat_w + gap
 
-	var work_rect := Rect2(x, bar_y, 114.0, btn_h)
+	var work_rect := Rect2(x, bar_y, 98.0, btn_h)
 	canvas.draw_rect(work_rect, Color(0.16, 0.22, 0.28, 0.95) if show_work_tab else Color(0.05, 0.08, 0.09, 0.90))
 	canvas.draw_rect(work_rect, Color("63e0e8") if show_work_tab else Color(0.55, 0.65, 0.62, 0.55), false, 1.2)
 	canvas.draw_string(font, work_rect.position + Vector2(10, 19), "Work [Tab]", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("f4f1de"))
 	_button_rects.append({"rect": work_rect, "kind": "work_tab_toggle"})
-	x += 114.0 + gap
+	x += 98.0 + gap
 
-	var gps_rect := Rect2(x, bar_y, 102.0, btn_h)
+	var any_drafted := false
+	for cp: ColonistPawn in colonists:
+		if cp != null and cp.is_selected and cp.is_drafted:
+			any_drafted = true
+			break
+	var draft_rect := Rect2(x, bar_y, 96.0, btn_h)
+	canvas.draw_rect(draft_rect, Color(0.42, 0.12, 0.10, 0.95) if any_drafted else Color(0.05, 0.08, 0.09, 0.90))
+	canvas.draw_rect(draft_rect, Color("e05a47") if any_drafted else Color(0.55, 0.65, 0.62, 0.55), false, 1.2)
+	canvas.draw_string(font, draft_rect.position + Vector2(10, 19), "DRAFTED" if any_drafted else "Draft [R]", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("f5d27a") if any_drafted else Color("f4f1de"))
+	_button_rects.append({"rect": draft_rect, "kind": "draft_toggle"})
+	x += 96.0 + gap
+
+	var gps_rect := Rect2(x, bar_y, 82.0, btn_h)
 	canvas.draw_rect(gps_rect, Color(0.06, 0.12, 0.14, 0.92))
 	canvas.draw_rect(gps_rect, Color("8bd48b"), false, 1.2)
-	canvas.draw_string(font, gps_rect.position + Vector2(12, 19), "GPS [T]", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("8bd48b"))
+	canvas.draw_string(font, gps_rect.position + Vector2(10, 19), "GPS [T]", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("8bd48b"))
 	_button_rects.append({"rect": gps_rect, "kind": "teleport_open"})
-	x += 102.0 + gap
+	x += 82.0 + gap
 
-	var alert_rect := Rect2(x, bar_y, 126.0, btn_h)
+	var alert_rect := Rect2(x, bar_y, 102.0, btn_h)
 	canvas.draw_rect(alert_rect, Color(0.42, 0.10, 0.08, 0.95) if colony_alert else Color(0.06, 0.09, 0.10, 0.92))
 	canvas.draw_rect(alert_rect, Color("e05a47") if colony_alert else Color(0.55, 0.65, 0.62, 0.55), false, 1.2)
 	canvas.draw_string(font, alert_rect.position + Vector2(10, 19), "ALERT: ON" if colony_alert else "Alert: Off", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("f5d27a") if colony_alert else Color("e0dfca"))
 	_button_rects.append({"rect": alert_rect, "kind": "alert_toggle"})
-	x += 126.0 + gap
+	x += 102.0 + gap
 
-	var fac_rect := Rect2(x, bar_y, 108.0, btn_h)
+	var fac_rect := Rect2(x, bar_y, 92.0, btn_h)
 	canvas.draw_rect(fac_rect, Color(0.16, 0.22, 0.28, 0.95) if show_factions_tab else Color(0.06, 0.09, 0.10, 0.92))
 	canvas.draw_rect(fac_rect, Color("f5d27a") if show_factions_tab else Color(0.55, 0.65, 0.62, 0.55), false, 1.2)
-	canvas.draw_string(font, fac_rect.position + Vector2(12, 19), "Factions", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("f4f1de"))
+	canvas.draw_string(font, fac_rect.position + Vector2(10, 19), "Factions", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("f4f1de"))
 	_button_rects.append({"rect": fac_rect, "kind": "factions_toggle"})
 
 	if active_category != ArchitectCategory.NONE and TOOLS_BY_CATEGORY.has(active_category):
@@ -358,7 +370,7 @@ func draw_architect_bar(
 		for tool_def in tools:
 			var tid := String((tool_def as Dictionary)["id"])
 			var label := String((tool_def as Dictionary)["label"])
-			var tw := 148.0
+			var tw := maxf(136.0, font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 20.0)
 			var trect := Rect2(tx, ty, tw, btn_h)
 			var active := selected_tool_id == tid
 			canvas.draw_rect(trect, Color(0.16, 0.26, 0.20, 0.95) if active else Color(0.05, 0.08, 0.09, 0.90))
@@ -366,6 +378,12 @@ func draw_architect_bar(
 			canvas.draw_string(font, trect.position + Vector2(8, 19), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("f4f1de"))
 			_button_rects.append({"rect": trect, "kind": "tool", "id": tid})
 			tx += tw + gap
+		if selected_tool_id != "":
+			var esc_rect := Rect2(tx, ty, 124.0, btn_h)
+			canvas.draw_rect(esc_rect, Color(0.28, 0.10, 0.10, 0.92))
+			canvas.draw_rect(esc_rect, Color("e05a47"), false, 1.0)
+			canvas.draw_string(font, esc_rect.position + Vector2(10, 19), "Cancel Tool [Esc]", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("f5d27a"))
+			_button_rects.append({"rect": esc_rect, "kind": "cancel_tool"})
 
 	if show_work_tab and not colonists.is_empty():
 		_draw_work_tab(canvas, font, bar_y - 42.0, colonists)
@@ -568,6 +586,11 @@ func handle_click(
 			if bkind == "work_tab_toggle":
 				show_work_tab = not show_work_tab
 				return {"handled": true, "tool": selected_tool_id, "work_tab_toggled": true}
+			if bkind == "draft_toggle":
+				return {"handled": true, "tool": selected_tool_id, "draft_toggle": true}
+			if bkind == "cancel_tool":
+				selected_tool_id = ""
+				return {"handled": true, "tool": ""}
 			if bkind == "teleport_open":
 				return {"handled": true, "tool": selected_tool_id, "teleport_open": true}
 			if bkind == "alert_toggle":

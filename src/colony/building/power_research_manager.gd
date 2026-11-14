@@ -154,9 +154,9 @@ func step_power_and_spoilage(sim: WorldSimulation, dt: float) -> Dictionary:
 	var msg: String = ""
 	var blackout: bool = was_powered and not grid_powered
 	if blackout:
-		msg = "MẤT ĐIỆN! Máy phát hết nhiên liệu — thực phẩm có thể bị hỏng!"
+		msg = "POWER OUT! Generator ran out of fuel — food may spoil!"
 	elif spoiled_count > 0:
-		msg = "Cảnh báo: %d suất thực phẩm đã bị hỏng do không được bảo quản lạnh!" % spoiled_count
+		msg = "Warning: %d food ration(s) spoiled without refrigeration!" % spoiled_count
 	return {"blackout": blackout, "spoiled_count": spoiled_count, "event_msg": msg}
 
 

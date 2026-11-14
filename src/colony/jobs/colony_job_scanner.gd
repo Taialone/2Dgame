@@ -34,7 +34,7 @@ static func find_trees_near_screen_pos(map: Node2D, screen_pos: Vector2, floor_i
 	var best_dist := INF
 	var zoom: float = float(map.zoom_level)
 	var tree_w := 64.0 * 1.52 * zoom
-	var tree_h := 80.0 * 1.52 * zoom
+	var tree_h := 168.0 * zoom
 	for dy in range(-radius_tiles, radius_tiles + 1):
 		for dx in range(-radius_tiles, radius_tiles + 1):
 			var tile := center_tile + Vector2i(dx, dy)
@@ -70,7 +70,7 @@ static func find_trees_in_screen_box(map: Node2D, screen_box: Rect2, min_tile: V
 
 	var zoom: float = float(map.zoom_level)
 	var tree_w := 64.0 * 1.52 * zoom
-	var tree_h := 80.0 * 1.52 * zoom
+	var tree_h := 168.0 * zoom
 	var pad := 3
 	for ty in range(y0 - pad, y1 + pad + 1):
 		for tx in range(x0 - pad, x1 + pad + 1):

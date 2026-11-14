@@ -1,8 +1,8 @@
 extends SceneTree
 
-const Coordinates := preload("res://src/world/core/uit_coordinates.gd")
-const VietnamReader := preload("res://src/world/streaming/vietnam_world_reader.gd")
-const OsmStreamer := preload("res://src/world/streaming/osm_on_demand_streamer.gd")
+const Coordinates = preload("res://src/world/core/uit_coordinates.gd")
+const VietnamReader = preload("res://src/world/streaming/vietnam_world_reader.gd")
+const OsmStreamer = preload("res://src/world/streaming/osm_on_demand_streamer.gd")
 
 
 func _initialize() -> void:
@@ -33,9 +33,9 @@ func _run() -> void:
 		var lat := float(item[0])
 		var lon := float(item[1])
 		var cname := String(item[2])
-		var wp := Coordinates._project_wgs84_to_world(lat, lon, reader.metadata)
+		var wp: WorldPosition = Coordinates._project_wgs84_to_world(lat, lon, reader.metadata)
 		_must(wp != null, "Must project %s to WorldPosition" % cname)
-		var ck := wp.to_chunk_key()
+		var ck: ChunkKey = wp.to_chunk_key()
 		_must(reader.is_land_chunk(ck.cx, ck.cy), "%s chunk (%d,%d) must be land" % [cname, ck.cx, ck.cy])
 
 		# Round-trip lat/lon <-> WorldPosition within 1m
@@ -43,13 +43,13 @@ func _run() -> void:
 		_must(absf(back.x - lat) < 0.0001 and absf(back.y - lon) < 0.0001, "Round-trip GPS accuracy < 1m for " + cname)
 
 	# 2. Verify ocean chunk is water
-	var pacific := Coordinates._project_wgs84_to_world(0.0, -140.0, reader.metadata)
-	var pck := pacific.to_chunk_key()
+	var pacific: WorldPosition = Coordinates._project_wgs84_to_world(0.0, -140.0, reader.metadata)
+	var pck: ChunkKey = pacific.to_chunk_key()
 	_must(not reader.is_land_chunk(pck.cx, pck.cy), "Mid-Pacific must be water")
 
 	# 3. Verify On-Demand Overpass JSON parsing & 1:1 rasterization (Tokyo center)
-	var tokyo_wp := Coordinates._project_wgs84_to_world(35.6762, 139.6503, reader.metadata)
-	var tck := tokyo_wp.to_chunk_key()
+	var tokyo_wp: WorldPosition = Coordinates._project_wgs84_to_world(35.6762, 139.6503, reader.metadata)
+	var tck: ChunkKey = tokyo_wp.to_chunk_key()
 	var x0_m := float(tck.cx * 64)
 	var y0_m := float(tck.cy * 64)
 	var p_sw := OsmStreamer._world_m_to_latlon(x0_m + 10.0, y0_m + 10.0, reader.metadata)
@@ -124,6 +124,99 @@ func _run() -> void:
 				ChunkData.TileType.DOOR_CLOSED: has_door = true
 	_must(has_road and has_bridge, "OSM chunk must rasterize roads and bridges over rivers")
 	_must(has_wall and has_floor and has_door, "OSM chunk must rasterize building walls, floor and door")
+
+	# 4. Verify rotated small building quantization + 1m road buffer + road-facing door
+	var rot_ck := ChunkKey.new("vietnam", tck.cx + 3, tck.cy + 3, 0)
+	var rx0 := float(rot_ck.cx * 64)
+	var ry0 := float(rot_ck.cy * 64)
+	var r_road_a := OsmStreamer._world_m_to_latlon(rx0 + 4.0, ry0 + 10.0, reader.metadata)
+	var r_road_b := OsmStreamer._world_m_to_latlon(rx0 + 58.0, ry0 + 10.0, reader.metadata)
+	# Rotated 10x8 building near road y=10 (width_m=3 -> road occupies y=9..11, buffer y=8..12)
+	var rot_pts_m := [
+		Vector2(20.0, 12.0),
+		Vector2(28.0, 15.0),
+		Vector2(24.0, 23.0),
+		Vector2(16.0, 20.0),
+		Vector2(20.0, 12.0),
+	]
+	var rot_geom: Array = []
+	for pt: Vector2 in rot_pts_m:
+		var ll := OsmStreamer._world_m_to_latlon(rx0 + pt.x, ry0 + pt.y, reader.metadata)
+		rot_geom.append({"lat": ll.x, "lon": ll.y})
+	var rot_json := JSON.stringify({
+		"elements": [
+			{"type": "way", "id": 2001, "tags": {"highway": "residential"}, "geometry": [{"lat": r_road_a.x, "lon": r_road_a.y}, {"lat": r_road_b.x, "lon": r_road_b.y}]},
+			{"type": "way", "id": 2002, "tags": {"building": "house"}, "geometry": rot_geom},
+		]
+	})
+	var rot_compact := OsmStreamer.parse_overpass_json(rot_json, reader.metadata)
+	var rot_chunk := OsmStreamer.rasterize_osm_chunk(rot_ck, rot_compact.get("elements", []) as Array)
+	var road_intact := true
+	var buffer_clear := true
+	var rot_floor := 0
+	var rot_door_y := -1
+	for lx in range(6, 56):
+		if rot_chunk.get_tile(lx, 10) != ChunkData.TileType.ROAD:
+			road_intact = false
+		if rot_chunk.get_tile(lx, 12) in [ChunkData.TileType.WALL, ChunkData.TileType.FLOOR, ChunkData.TileType.DOOR_CLOSED]:
+			buffer_clear = false
+	for ly in 64:
+		for lx in 64:
+			var tt := rot_chunk.get_tile(lx, ly)
+			if tt == ChunkData.TileType.FLOOR:
+				rot_floor += 1
+			elif tt == ChunkData.TileType.DOOR_CLOSED:
+				rot_door_y = ly
+	_must(road_intact, "Existing OSM road tiles must stay 100% intact")
+	_must(buffer_clear, "1m sidewalk buffer next to road must not be overwritten by building walls")
+	_must(rot_floor >= 9 and rot_door_y >= 13 and rot_door_y <= 16, "Rotated small building must quantize to orthogonal box with road-facing door")
+
+	# 5. Verify large L-shaped hospital 4x4 massing, POI role, levels, and interior subdivision
+	var l_pts_m := [
+		Vector2(12.0, 26.0),
+		Vector2(44.0, 26.0),
+		Vector2(44.0, 38.0),
+		Vector2(24.0, 38.0),
+		Vector2(24.0, 54.0),
+		Vector2(12.0, 54.0),
+		Vector2(12.0, 26.0),
+	]
+	var l_geom: Array = []
+	for pt: Vector2 in l_pts_m:
+		var ll := OsmStreamer._world_m_to_latlon(rx0 + pt.x, ry0 + pt.y, reader.metadata)
+		l_geom.append({"lat": ll.x, "lon": ll.y})
+	var hosp_json := JSON.stringify({
+		"elements": [
+			{
+				"type": "way",
+				"id": 2003,
+				"tags": {"building": "hospital", "amenity": "hospital", "name": "General Hospital", "building:levels": "3"},
+				"geometry": l_geom,
+			}
+		]
+	})
+	var hosp_compact := OsmStreamer.parse_overpass_json(hosp_json, reader.metadata)
+	var hosp_chunk := OsmStreamer.rasterize_osm_chunk(rot_ck, hosp_compact.get("elements", []) as Array)
+	var hosp_ent: Dictionary = {}
+	for ent: Dictionary in hosp_chunk.entities:
+		if String(ent.get("kind", "")) == "building":
+			hosp_ent = ent
+			break
+	_must(not hosp_ent.is_empty(), "L-shaped hospital must create building entity")
+	_must(String(hosp_ent.get("poi_role", "")) == "medical", "Hospital entity must classify poi_role as medical")
+	_must(String(hosp_ent.get("name", "")) == "General Hospital", "Hospital entity must preserve OSM name")
+	_must(int((hosp_ent.get("meta", {}) as Dictionary).get("levels", 1)) == 3, "Hospital must preserve building:levels=3")
+	var hosp_walls := 0
+	var hosp_floors := 0
+	var hosp_doors := 0
+	for ly in 64:
+		for lx in 64:
+			match hosp_chunk.get_tile(lx, ly):
+				ChunkData.TileType.WALL: hosp_walls += 1
+				ChunkData.TileType.FLOOR: hosp_floors += 1
+				ChunkData.TileType.DOOR_CLOSED: hosp_doors += 1
+	_must(hosp_walls > 20 and hosp_floors > 150 and hosp_doors >= 1, "L-shaped hospital must mass into orthogonal rooms with walls, floors, and doors")
+	_must(hosp_chunk.get_tile(38, 48) == ChunkData.TileType.GRASS, "Concave notch of L-shaped hospital must remain open GRASS")
 
 	# Cleanup test cache file
 	var cpath := reader.osm_live._cache_path(bkey)

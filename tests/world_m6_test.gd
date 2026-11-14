@@ -1,9 +1,9 @@
 extends SceneTree
 
-const MapScene := preload("res://scenes/world_m3_map.tscn")
-const WorldSimScript := preload("res://src/world/gameplay/world_simulation.gd")
-const JobRunner := preload("res://src/colony/jobs/colony_job_runner.gd")
-const Navigation := preload("res://src/colony/pawn/colony_navigation.gd")
+const WorldSimScript = preload("res://src/world/gameplay/world_simulation.gd")
+const JobRunner = preload("res://src/colony/jobs/colony_job_runner.gd")
+const Navigation = preload("res://src/colony/pawn/colony_navigation.gd")
+const HouseGen = preload("res://src/world/gameplay/procedural_house_generator.gd")
 
 
 func _fail(msg: String) -> void:
@@ -50,7 +50,7 @@ func _run() -> void:
 	# 2. Verify ProceduralHouseGenerator produces deterministic survivor encounters
 	var test_chunk := ChunkData.new(ChunkKey.new("test", 0, 0, 0), ChunkData.TileType.GRASS)
 	test_chunk.source_id = "proc:test"
-	ProceduralHouseGenerator.decorate_chunk(test_chunk)
+	HouseGen.decorate_chunk(test_chunk)
 	var has_proc_building := false
 	for ent in test_chunk.entities:
 		if String(ent.get("kind", "")) == "building":
@@ -58,7 +58,7 @@ func _run() -> void:
 	_assert(has_proc_building, "procedural houses generated on grass lots")
 
 	# 3. Boot scene on M1 deterministic fixture
-	var scene := MapScene.instantiate() as Node2D
+	var scene := (load("res://scenes/world_m3_map.tscn") as PackedScene).instantiate() as Node2D
 	root.add_child(scene)
 	await process_frame
 	scene._load_world_mode(false)

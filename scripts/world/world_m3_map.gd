@@ -97,7 +97,7 @@ var physics_root: Node2D
 var chunk_bodies: Dictionary = {} # cid -> StaticBody2D
 
 var use_national_map: bool = true
-var auto_gen_houses: bool = true
+var auto_gen_houses: bool = false
 var isometric_mode: bool = true
 var roof_mode: int = RoofMode.AUTO
 var show_debug_grid: bool = true
@@ -202,7 +202,6 @@ func _load_world_mode(national_mode: bool) -> void:
 	raid_alert_timer = 0.0
 	pending_wanderers.clear()
 	SpawnFinder.spawn_starter_colony_supplies(sim, pawn)
-	_ensure_starter_stockpile()
 	_refresh_window()
 	safe_spawn_pos = sim.player_pos.duplicate_pos()
 	last_inspection.clear()
@@ -309,7 +308,7 @@ func accept_wanderer(candidate: ColonistPawn) -> void:
 	pending_wanderers.erase(candidate)
 	colonists.append(candidate)
 	_refresh_window()
-	last_event_msg = "%s (%s) đã gia nhập căn cứ! (Tổng: %d người)" % [candidate.display_name, candidate.role_title, colonists.size()]
+	last_event_msg = "%s (%s) joined the colony! (Total: %d)" % [candidate.display_name, candidate.role_title, colonists.size()]
 	queue_redraw()
 
 
@@ -324,7 +323,7 @@ func trigger_storyteller_wanderer(auto_accept: bool = true) -> ColonistPawn:
 		else:
 			if not pending_wanderers.has(np):
 				pending_wanderers.append(np)
-			last_event_msg = "%s (%s) đang xin gia nhập!" % [np.display_name, np.role_title]
+			last_event_msg = "%s (%s) wants to join the colony!" % [np.display_name, np.role_title]
 		queue_redraw()
 		return np
 	return null

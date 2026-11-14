@@ -9,16 +9,42 @@ const ColonistStepper = preload("res://src/colony/pawn/colonist_sim_stepper.gd")
 const JobScanner = preload("res://src/colony/jobs/colony_job_scanner.gd")
 
 
+static func toggle_draft_selected(map: Node2D) -> void:
+	var sel_pawns: Array[ColonistPawn] = map._get_selected_colonists()
+	if sel_pawns.is_empty():
+		return
+	var target_draft := not sel_pawns[0].is_drafted
+	for c_pawn in sel_pawns:
+		var job: JobTicket = map.scheduler.get_ticket(c_pawn.current_job_id)
+		if job != null:
+			job.release_reservation()
+		c_pawn.set_drafted(target_draft)
+		c_pawn.attack_target = {}
+		c_pawn.pending_mount_vehicle = {}
+		c_pawn.pending_interact_entity = {}
+		c_pawn.clear_navigation()
+	map.attack_target = {}
+	map.last_event_msg = "Combat Draft: ON (Right-click to move/attack)" if target_draft else "Combat Draft: OFF (Autonomous work resumed)"
+	map._refresh_window()
+
+
+static func _select_architect_tool(map: Node2D, category: int, tool_id: String, hint: String) -> void:
+	map.placement = tool_id
+	map.colony_hud.active_category = category
+	map.colony_hud.selected_tool_id = tool_id
+	map.last_event_msg = hint
+
+
 static func handle_key_input(map: Node2D, event: InputEvent) -> void:
 	if not (event is InputEventKey and event.pressed and not event.echo):
 		return
 	match event.physical_keycode:
 		KEY_Q:
 			map.rotate_camera(-1)
-			map.last_event_msg = "Góc nhìn: %d° (Q/E để xoay)" % (map.camera_rotation * 90)
+			map.last_event_msg = "Camera angle: %d° (Q/E to rotate)" % (map.camera_rotation * 90)
 		KEY_E:
 			map.rotate_camera(1)
-			map.last_event_msg = "Góc nhìn: %d° (Q/E để xoay)" % (map.camera_rotation * 90)
+			map.last_event_msg = "Camera angle: %d° (Q/E to rotate)" % (map.camera_rotation * 90)
 		KEY_X:
 			for c_x: ColonistPawn in map._get_selected_colonists():
 				if c_x.is_mounted():
@@ -36,68 +62,67 @@ static func handle_key_input(map: Node2D, event: InputEvent) -> void:
 			map.show_debug_grid = not map.show_debug_grid
 			map.last_event_msg = "Debug grid: " + ("ON" if map.show_debug_grid else "OFF")
 		KEY_O:
-			var ck: ChunkKey = map.sim.player_pos.to_chunk_key()
-			map.sim.floating_origin.force_shift_to_chunk(ck.cx + 100, ck.cy - 100)
-			map._reposition_physics_bodies_after_origin_shift()
-			map.last_event_msg = "Forced Floating Origin shift #%d -> (%dmm, %dmm)" % [
-				map.sim.floating_origin.shift_count,
-				map.sim.floating_origin.origin_east_mm,
-				map.sim.floating_origin.origin_north_mm,
-			]
+			if event.ctrl_pressed:
+				var ck: ChunkKey = map.sim.player_pos.to_chunk_key()
+				map.sim.floating_origin.force_shift_to_chunk(ck.cx + 100, ck.cy - 100)
+				map._reposition_physics_bodies_after_origin_shift()
+				map.last_event_msg = "Forced Floating Origin shift #%d -> (%dmm, %dmm)" % [
+					map.sim.floating_origin.shift_count,
+					map.sim.floating_origin.origin_east_mm,
+					map.sim.floating_origin.origin_north_mm,
+				]
 		KEY_U:
-			map._clear_all_physics_bodies()
-			map.sim.reload_chunks_from_disk_fixture()
-			map._refresh_window()
-			map._sync_physics_bodies_for_loaded_chunks()
-			map.zombie_mgr.sync_with_loaded_chunks(map.sim, map.safe_spawn_pos)
-			map.last_event_msg = "Unloaded & reloaded all chunks (preserving deltas)"
-		KEY_G:
-			var hres: Dictionary = ProceduralHouseGenerator.spawn_house_near_player(map.sim)
-			if hres.get("ok") == true:
-				map.terrain_cache_key.clear()
-				var cid := String(hres["chunk_id"])
-				if map.chunk_bodies.has(cid):
-					var old_b := map.chunk_bodies[cid] as Node
-					if is_instance_valid(old_b):
-						old_b.queue_free()
-					map.chunk_bodies.erase(cid)
+			if event.ctrl_pressed:
+				map._clear_all_physics_bodies()
+				map.sim.reload_chunks_from_disk_fixture()
+				map._refresh_window()
 				map._sync_physics_bodies_for_loaded_chunks()
-				map.last_event_msg = "Spawned house: %s at (%d, %d)" % [String(hres["entity_id"]), int(hres["wx"]), int(hres["wy"])]
-			else:
-				map.last_event_msg = "Not enough open grass nearby for a new house"
+				map.zombie_mgr.sync_with_loaded_chunks(map.sim, map.safe_spawn_pos)
+				map.last_event_msg = "Unloaded & reloaded all chunks (preserving deltas)"
+		KEY_G:
+			if event.ctrl_pressed:
+				var hres: Dictionary = ProceduralHouseGenerator.spawn_house_near_player(map.sim)
+				if hres.get("ok") == true:
+					map.terrain_cache_key.clear()
+					var cid := String(hres["chunk_id"])
+					if map.chunk_bodies.has(cid):
+						var old_b := map.chunk_bodies[cid] as Node
+						if is_instance_valid(old_b):
+							old_b.queue_free()
+						map.chunk_bodies.erase(cid)
+					map._sync_physics_bodies_for_loaded_chunks()
+					map.last_event_msg = "Spawned debug house: %s at (%d, %d)" % [String(hres["entity_id"]), int(hres["wx"]), int(hres["wy"])]
+				else:
+					map.last_event_msg = "Not enough open grass nearby for a debug house"
 		KEY_Z:
-			var added: int = map.zombie_mgr.spawn_wave_near_player(map.sim, 4)
-			map.last_event_msg = "Spawned %d zombies nearby (Total: %d)" % [added, map.zombie_mgr.zombies.size()]
+			if event.ctrl_pressed:
+				var added: int = map.zombie_mgr.spawn_wave_near_player(map.sim, 4)
+				map.last_event_msg = "Spawned %d zombies nearby (Total: %d)" % [added, map.zombie_mgr.zombies.size()]
 		KEY_SPACE:
 			map.tactical_paused = not map.tactical_paused
 		KEY_1, KEY_2, KEY_3:
 			map.sim_time_scale = float(event.physical_keycode - KEY_1 + 1)
 		KEY_R, KEY_F:
-			var sel_pawns: Array[ColonistPawn] = map._get_selected_colonists()
-			if not sel_pawns.is_empty():
-				var target_draft := not sel_pawns[0].is_drafted
-				for c_pawn in sel_pawns:
-					var job: JobTicket = map.scheduler.get_ticket(c_pawn.current_job_id)
-					if job != null:
-						job.release_reservation()
-					c_pawn.set_drafted(target_draft)
-					c_pawn.attack_target = {}
-					c_pawn.pending_mount_vehicle = {}
-					c_pawn.pending_interact_entity = {}
-					c_pawn.clear_navigation()
-				map.attack_target = {}
-				map._refresh_window()
+			toggle_draft_selected(map)
 		KEY_TAB:
 			map.colony_hud.show_work_tab = not map.colony_hud.show_work_tab
 			map.queue_redraw()
 		KEY_N:
-			map.trigger_storyteller_distress()
+			if event.ctrl_pressed:
+				map.trigger_storyteller_distress()
 		KEY_K:
-			map.trigger_storyteller_raid()
-		KEY_B, KEY_J:
-			map.placement = "bp_wood_wall" if event.physical_keycode == KEY_B else "zone_home"
-			map.colony_hud.selected_tool_id = map.placement
-			map.last_event_msg = "Drag to plan a wall line · Right-click / Esc: cancel tool" if map.placement == "bp_wood_wall" else "Drag left mouse to paint Home Zone"
+			if event.ctrl_pressed:
+				map.trigger_storyteller_raid()
+		KEY_C:
+			_select_architect_tool(map, ColonyHud.ArchitectCategory.ORDERS, "chop_tree", "Chop Trees [C]: Drag/click trees · Or Right-Click a tree anytime to chop · Esc: Cancel")
+		KEY_DELETE, KEY_BACKSPACE:
+			_select_architect_tool(map, ColonyHud.ArchitectCategory.ORDERS, "deconstruct", "Deconstruct [Del]: Drag over structures · Right-Click / Esc: Cancel")
+		KEY_P:
+			_select_architect_tool(map, ColonyHud.ArchitectCategory.ZONES, "zone_stockpile", "Stockpile [P]: Drag left mouse to paint storage area · Right-Click / Esc: Cancel")
+		KEY_B:
+			_select_architect_tool(map, ColonyHud.ArchitectCategory.STRUCTURE, "bp_wood_wall", "Wood Wall [B]: Drag to plan a wall line · Right-Click / Esc: Cancel")
+		KEY_J:
+			_select_architect_tool(map, ColonyHud.ArchitectCategory.ZONES, "zone_home", "Home Zone [J]: Drag left mouse to paint Home area · Right-Click / Esc: Cancel")
 		KEY_ESCAPE:
 			map.placement = ""
 			map.colony_hud.selected_tool_id = ""
@@ -138,9 +163,11 @@ static func handle_mouse_input(map: Node2D, event: InputEvent) -> void:
 						if bool(hud_res.get("handled", false)):
 							if hud_res.has("teleport_open"):
 								open_teleport_dialog(map)
+							elif hud_res.has("draft_toggle"):
+								toggle_draft_selected(map)
 							elif hud_res.has("alert_toggle"):
 								map.colony_alert_active = not map.colony_alert_active
-								map.last_event_msg = "BÁO ĐỘNG: Dân thường vào nhà trú ẩn!" if map.colony_alert_active else "Đã tắt báo động · Mọi người làm việc bình thường"
+								map.last_event_msg = "ALERT ON: Civilians taking shelter!" if map.colony_alert_active else "Alert cleared · Colonists resume normal duties"
 							elif hud_res.has("faction_action"):
 								var act: String = String(hud_res["faction_action"])
 								var drop_t: Vector2i = map.pawn.get_tile_coords() if map.pawn != null else Vector2i.ZERO
@@ -195,7 +222,7 @@ static func handle_mouse_input(map: Node2D, event: InputEvent) -> void:
 								var meta: Dictionary = map.sim.streamer.reader.get("metadata")
 								var loc: String = map.Coordinates.format_location(map.camera_focus_world_pos, meta)
 								if loc != "":
-									map.last_event_msg = "Bản đồ VN: %s · Cuộn chuột lên để phóng to vào khu vực" % loc
+									map.last_event_msg = "Vietnam Map: %s · Scroll up to zoom into street view" % loc
 					elif map.placement != "":
 						map.select_end = event.position
 						designate_rect(map, tile)
@@ -259,13 +286,50 @@ static func handle_mouse_input(map: Node2D, event: InputEvent) -> void:
 					if not lead.is_drafted and lead.is_mounted() and tile == lead.get_tile_coords():
 						ColonistStepper.dismount_pawn(map, lead)
 						return
+					if not lead.is_drafted and not lead.downed:
+						if not event.shift_pressed:
+							var hit_trees: Array[Vector2i] = JobScanner.find_trees_near_screen_pos(map, event.position, lead.pos.floor_id)
+							if not hit_trees.is_empty():
+								var tree_tile: Vector2i = hit_trees[0]
+								var chop_ticket: JobTicket = null
+								for existing_t: JobTicket in map.scheduler.get_tickets_at_tile(tree_tile):
+									if existing_t.job_type == JobTicket.JobType.CHOP_TREE:
+										chop_ticket = existing_t
+										break
+								if chop_ticket == null:
+									var tpos := WorldPosition.from_meters(map.sim.region_id, float(tree_tile.x) + 0.5, float(tree_tile.y) + 0.5, lead.pos.floor_id)
+									chop_ticket = map.scheduler.create_ticket(JobTicket.JobType.CHOP_TREE, tpos, 2.0, {"tile": tree_tile, "floor_id": lead.pos.floor_id})
+								if map.scheduler.force_assign_ticket(lead, chop_ticket):
+									map.last_event_msg = "%s: Chopping tree at %s." % [lead.display_name, str(tree_tile)]
+								else:
+									map.last_event_msg = "Tree at %s is already assigned to another colonist." % str(tree_tile)
+								return
 					if not lead.is_drafted:
 						ColonyJobRunner.queue_missing_haul_jobs(map.sim, map.zones, map.scheduler)
 						ColonyJobRunner.queue_growing_jobs(map.sim, map.zones, map.scheduler)
-					if not lead.is_drafted and not map.scheduler.get_tickets_at_tile(tile).is_empty():
+					var tile_tickets: Array[JobTicket] = map.scheduler.get_tickets_at_tile(tile)
+					if not lead.is_drafted and not tile_tickets.is_empty():
 						map.pawn = lead
-						open_work_menu(map, tile, event.position, lead)
+						open_work_menu(map, tile, event.position, lead, event.shift_pressed or tile_tickets.size() > 1)
+						if not event.shift_pressed and tile_tickets.size() == 1:
+							if map.scheduler.force_assign_ticket(lead, tile_tickets[0]):
+								map.last_event_msg = "%s: Assigned %s at %s." % [lead.display_name, tile_tickets[0].get_work_category().capitalize(), str(tile)]
+							else:
+								map.last_event_msg = "Job at %s is already assigned to another colonist." % str(tile)
 						return
+					if not lead.is_drafted and not lead.downed and not event.shift_pressed:
+						var gitems: Array = map.sim.get_ground_items_at_tile(tile, lead.pos.floor_id)
+						if not gitems.is_empty():
+							var first_type := String(gitems[0].get("item_type", ""))
+							var dest: Vector2i = map.zones.find_nearest_stockpile_tile(tile, map.sim, first_type, lead.pos.floor_id)
+							if dest.x == 2147483647:
+								map.last_event_msg = "Paint a Stockpile Zone [P] first to haul %s." % first_type.capitalize()
+								return
+							ColonyJobRunner.queue_missing_haul_jobs(map.sim, map.zones, map.scheduler)
+							for ht: JobTicket in map.scheduler.get_tickets_at_tile(tile):
+								if ht.job_type == JobTicket.JobType.HAUL_ITEM and map.scheduler.force_assign_ticket(lead, ht):
+									map.last_event_msg = "%s: Hauling %s to Stockpile." % [lead.display_name, first_type.capitalize()]
+									return
 					if not lead.is_drafted and not lead.downed:
 						var crate_at: Dictionary = ColonistStepper.find_lootable_crate_at(map.sim, tile, lead.pos.floor_id)
 						if not crate_at.is_empty():
@@ -288,7 +352,7 @@ static func handle_mouse_input(map: Node2D, event: InputEvent) -> void:
 									lead.nav_path_tiles = crate_path.slice(Navigation.steering_index(map.sim, lead.pos, crate_path))
 									lead.target_world_pos = WorldPosition.new(map.sim.region_id, approach.x * 1000 + 500, approach.y * 1000 + 500, lead.pos.floor_id)
 									lead.state = ColonistPawn.State.MOVING
-									map.last_event_msg = "%s đang đi tới hòm đồ để lấy vật phẩm…" % lead.display_name
+									map.last_event_msg = "%s is heading to loot the crate…" % lead.display_name
 								else:
 									lead.pending_interact_entity = {}
 									map.last_event_msg = Navigation.explain_unreachable(map.sim, c_start, tile, lead.pos.floor_id)
@@ -308,7 +372,7 @@ static func handle_mouse_input(map: Node2D, event: InputEvent) -> void:
 							lead.active_need_goal = ""
 							lead.pending_mount_vehicle = veh_at
 							if map._order_move_pawn(lead, vpos.to_tile_coords()):
-								map.last_event_msg = "%s đang đi tới để lên xe…" % lead.display_name
+								map.last_event_msg = "%s is heading to mount the vehicle…" % lead.display_name
 							else:
 								lead.pending_mount_vehicle = {}
 						return
@@ -385,7 +449,7 @@ static func order_group_move(map: Node2D, pawns: Array[ColonistPawn], tile: Vect
 		map._refresh_window()
 		map.last_event_msg = "Move ordered: %d/%d colonists · %s" % [moved, pawns.size(), "Space to resume" if map.tactical_paused else str(tile)]
 	else:
-		map.last_event_msg = reason if reason != "" else "Không có đường tới mục tiêu %s." % str(tile)
+		map.last_event_msg = reason if reason != "" else "No reachable path to %s." % str(tile)
 
 
 static func tool_to_buildable_kind(tool_id: String) -> int:
@@ -473,11 +537,11 @@ static func designate_rect(map: Node2D, tile: Vector2i) -> void:
 					if not c.downed and not c.is_drafted and int(c.work_priorities.get("chop", 3)) > 0:
 						choppers += 1
 				if choppers == 0:
-					map.last_event_msg = "Đã đánh dấu chặt %d cây · CẢNH BÁO: Chưa có người sống sót nào bật ưu tiên 'Chặt' trong Work Tab!" % n_chop
+					map.last_event_msg = "Marked %d tree(s) to chop · WARNING: Enable 'Chop' priority in Work [Tab]!" % n_chop
 				else:
-					map.last_event_msg = "Đã giao việc chặt %d cây (%d người sống sót có thể làm)." % [n_chop, choppers]
+					map.last_event_msg = "Marked %d tree(s) to chop (%d colonist(s) available)." % [n_chop, choppers]
 			else:
-				map.last_event_msg = "Không có cây nào tại vị trí đã chọn để chặt."
+				map.last_event_msg = "No trees found in the selected area."
 			return
 		"deconstruct":
 			var n_dec := ColonyJobRunner.designate_deconstruct_rect(map.sim, map.blueprints, map.scheduler, min_t, max_t, floor_id)
@@ -533,7 +597,7 @@ static func get_build_tiles(start: Vector2i, end: Vector2i, kind: int) -> Array[
 	return tiles
 
 
-static func open_work_menu(map: Node2D, tile: Vector2i, point: Vector2, target_pawn: ColonistPawn = null) -> void:
+static func open_work_menu(map: Node2D, tile: Vector2i, point: Vector2, target_pawn: ColonistPawn = null, show_popup: bool = true) -> void:
 	var owner_pawn: ColonistPawn = target_pawn if target_pawn != null else map.pawn
 	map.work_menu.set_meta("target_pawn", owner_pawn)
 	map.work_menu.clear()
@@ -555,8 +619,9 @@ static func open_work_menu(map: Node2D, tile: Vector2i, point: Vector2, target_p
 	if not map.work_menu.item_count:
 		map.work_menu.add_item("No jobs on this tile")
 		map.work_menu.set_item_disabled(0, true)
-	map.work_menu.position = Vector2i(point) if map.get_viewport().gui_embed_subwindows else Vector2i(map.get_viewport().get_screen_transform() * point)
-	map.work_menu.popup()
+	if show_popup:
+		map.work_menu.position = Vector2i(point) if map.get_viewport().gui_embed_subwindows else Vector2i(map.get_viewport().get_screen_transform() * point)
+		map.work_menu.popup()
 
 
 static func open_teleport_dialog(map: Node2D) -> void:
@@ -584,15 +649,45 @@ static func setup_colony_ui(map: Node2D) -> void:
 		var assigned: bool = map.scheduler.force_assign_ticket(owner_pawn, map.scheduler.get_ticket(map.work_menu.get_item_metadata(index)))
 		map.last_event_msg = "Assigned job to %s." % owner_pawn.display_name if assigned else "Job already assigned to another colonist")
 	map.add_child(map.admin_dialog)
-	map.admin_dialog.title = "GPS · Teleport (Asia)"
+	map.admin_dialog.title = "GPS · Teleport (Vietnam & World)"
 	map.admin_dialog.exclusive = true
 	map.admin_dialog.dialog_hide_on_ok = false
 	map.admin_dialog.ok_button_text = "Teleport"
 	var box := VBoxContainer.new()
 	map.admin_dialog.add_child(box)
-	box.custom_minimum_size.x = 430
+	box.custom_minimum_size.x = 460
+	var preset_lbl := Label.new()
+	preset_lbl.text = "Quick Vietnam Presets:"
+	box.add_child(preset_lbl)
+	var preset_row := HBoxContainer.new()
+	box.add_child(preset_row)
+	for p_item: Array in [
+		["UIT HCMC", "10.870000, 106.797000"],
+		["HCMC", "10.775800, 106.701000"],
+		["Hanoi", "21.028500, 105.854200"],
+		["Da Nang", "16.067700, 108.220800"],
+	]:
+		var btn := Button.new()
+		btn.text = String(p_item[0])
+		var gps_str := String(p_item[1])
+		btn.pressed.connect(func():
+			map.admin_input.text = gps_str
+			map._submit_admin()
+		)
+		preset_row.add_child(btn)
+	var rnd_btn := Button.new()
+	rnd_btn.text = "Random VN"
+	rnd_btn.pressed.connect(func():
+		if map.sim != null and map.sim.streamer != null and map.sim.streamer.reader != null and map.sim.streamer.reader.has_method("random_spawn"):
+			var r_pos: WorldPosition = map.sim.streamer.reader.call("random_spawn", RandomNumberGenerator.new(), map.auto_gen_houses, "VNM") as WorldPosition
+			if r_pos != null:
+				var rev: Dictionary = map.Coordinates.to_google_maps(r_pos, map.sim.streamer.reader.get("metadata"))
+				map.admin_input.text = "%.6f, %.6f" % [float(rev.get("lat", 10.7758)), float(rev.get("lon", 106.7010))]
+				map._submit_admin()
+	)
+	preset_row.add_child(rnd_btn)
 	var label := Label.new()
-	label.text = "Paste Google Maps lat, lon / DMS / URL (All Asia)"
+	label.text = "Or paste Google Maps lat, lon / DMS / URL:"
 	box.add_child(label)
 	map.admin_input.placeholder_text = "35.6762, 139.6503 | 10.8700, 106.7970 | Google Maps URL"
 	box.add_child(map.admin_input)

@@ -302,46 +302,51 @@ static func _scatter_osm_building_crates(chunk: ChunkData, base_tx: int, base_ty
 			return
 
 
-static func spawn_house_near_player(sim: WorldSimulation) -> Dictionary:
+static func spawn_house_near_player(sim: RefCounted) -> Dictionary:
 	## Interactive helper ([G] key): places a procedural house on nearby open grass tiles
 	## inside the player's current chunk and rebuilds the chunk collider data.
-	var p_tile := sim.player_pos.to_tile_coords()
-	var ck := sim.player_pos.to_chunk_key()
-	var chunk := sim.streamer.get_chunk(sim.region_id, ck.cx, ck.cy, ck.floor_id)
+	var p_pos: WorldPosition = sim.get("player_pos") as WorldPosition
+	var streamer: ChunkStreamer = sim.get("streamer") as ChunkStreamer
+	var region_id: String = String(sim.get("region_id"))
+	var p_tile: Vector2i = p_pos.to_tile_coords()
+	var ck: ChunkKey = p_pos.to_chunk_key()
+	var chunk: ChunkData = streamer.get_chunk(region_id, ck.cx, ck.cy, ck.floor_id)
 	if chunk == null:
 		return {"ok": false, "reason": "chunk_unloaded"}
 
-	var base_tx := ck.cx * ChunkData.SIZE
-	var base_ty := ck.cy * ChunkData.SIZE
-	var plx := p_tile.x - base_tx
-	var ply := p_tile.y - base_ty
+	var base_tx: int = ck.cx * ChunkData.SIZE
+	var base_ty: int = ck.cy * ChunkData.SIZE
+	var plx: int = p_tile.x - base_tx
+	var ply: int = p_tile.y - base_ty
 	var w := 9
 	var h_len := 7
 
 	for radius in range(3, 24):
 		for dy in range(-radius, radius + 1, 2):
 			for dx in range(-radius, radius + 1, 2):
-				var lx0 := plx + dx
-				var ly0 := ply + dy
+				var lx0: int = plx + dx
+				var ly0: int = ply + dy
 				if lx0 < 1 or ly0 < 1 or lx0 + w >= ChunkData.SIZE - 1 or ly0 + h_len >= ChunkData.SIZE - 1:
 					continue
 				if _is_area_grass(chunk, lx0 - 1, ly0 - 1, w + 2, h_len + 2):
 					var hid := "player_gen_house_%d_%d" % [base_tx + lx0, base_ty + ly0]
 					_stamp_house(chunk, base_tx, base_ty, lx0, ly0, w, h_len, absi(lx0 * 31 + ly0 * 17), hid)
-					if sim.streamer is AsyncChunkStreamer:
-						(sim.streamer as AsyncChunkStreamer).chunk_colliders[ck.to_id()] = ChunkColliderBuilder.build_collision_data(chunk)
+					if streamer != null and streamer.get("chunk_colliders") is Dictionary:
+						(streamer.get("chunk_colliders") as Dictionary)[ck.to_id()] = ChunkColliderBuilder.build_collision_data(chunk)
 					return {"ok": true, "entity_id": hid, "chunk_id": ck.to_id(), "wx": base_tx + lx0, "wy": base_ty + ly0}
 
 	return {"ok": false, "reason": "no_open_grass_in_chunk"}
 
 
 static func spawn_rescue_encounter_near(
-	sim: WorldSimulation,
+	sim: RefCounted,
 	center_pos: WorldPosition,
 	profile: Dictionary = {}
 ) -> Dictionary:
-	if sim == null or sim.streamer == null or center_pos == null:
+	var streamer: ChunkStreamer = sim.get("streamer") as ChunkStreamer if sim != null else null
+	if sim == null or streamer == null or center_pos == null:
 		return {}
+	var region_id: String = String(sim.get("region_id"))
 	var base := center_pos.to_tile_coords()
 	var floor_id := center_pos.floor_id
 	var chosen := Vector2i(2147483647, 2147483647)
@@ -354,12 +359,12 @@ static func spawn_rescue_encounter_near(
 					if absi(dx) < r and absi(dy) < r:
 						continue
 					var cand := base + Vector2i(dx, dy)
-					var t := sim.streamer.get_tile_at(sim.region_id, cand.x, cand.y, floor_id)
+					var t: int = streamer.get_tile_at(region_id, cand.x, cand.y, floor_id)
 					if ring and t != ChunkData.TileType.FLOOR:
 						continue
 					if not ring and t != ChunkData.TileType.GRASS:
 						continue
-					if sim.is_structure_blocking_tile(sim.region_id, cand.x, cand.y, floor_id):
+					if sim.call("is_structure_blocking_tile", region_id, cand.x, cand.y, floor_id):
 						continue
 					chosen = cand
 					break
@@ -391,7 +396,7 @@ static func spawn_rescue_encounter_near(
 		"skills": (prof.get("skills", {}) as Dictionary).duplicate(true),
 		"work_priorities": (prof.get("work_priorities", {}) as Dictionary).duplicate(true),
 	}
-	sim.streamer.add_dynamic_survivor(sim.region_id, chosen.x, chosen.y, floor_id, ent)
+	streamer.add_dynamic_survivor(region_id, chosen.x, chosen.y, floor_id, ent)
 	return ent
 
 

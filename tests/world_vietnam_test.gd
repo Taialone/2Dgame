@@ -1,8 +1,8 @@
 extends SceneTree
 
 const Reader = preload("res://src/world/streaming/vietnam_world_reader.gd")
-const MainScene = preload("res://scenes/world_m3_map.tscn")
 const Coordinates = preload("res://src/world/core/uit_coordinates.gd")
+const HouseGen = preload("res://src/world/gameplay/procedural_house_generator.gd")
 var failures := 0
 
 
@@ -29,7 +29,7 @@ func run() -> void:
 		var pos := reader.random_spawn(rng, true)
 		var key := pos.to_chunk_key()
 		var chunk := reader.read_chunk(key)
-		ProceduralHouseGenerator.decorate_chunk(chunk)
+		HouseGen.decorate_chunk(chunk)
 		var coord := pos.to_local_tile()
 		check(reader.is_land_chunk(key.cx,key.cy) and not ChunkData.is_blocking_tile(chunk.get_tile(coord.x,coord.y)), "Spawn needs walkable land")
 		chunks[key.to_id()] = true
@@ -59,7 +59,7 @@ func run() -> void:
 		for dy in range(-2, 3):
 			for dx in range(-2, 3):
 				var achunk := reader.read_chunk(ChunkKey.new("vietnam", akey.cx + dx, akey.cy + dy, 0))
-				ProceduralHouseGenerator.decorate_chunk(achunk)
+				HouseGen.decorate_chunk(achunk)
 				proc_roads += achunk.tiles.count(ChunkData.TileType.ROAD)
 				proc_floors += achunk.tiles.count(ChunkData.TileType.FLOOR)
 		check(proc_roads > 0 and proc_floors > 0, "Procedural roads and buildings near Asian city " + asia_gps)
@@ -71,10 +71,17 @@ func run() -> void:
 	check(reader.is_land_chunk(island.cx,island.cy), "Phu Quoc is playable")
 	var vn_chunk := reader.read_chunk(ChunkKey.new("vietnam", 15, 16))
 	check(vn_chunk.source_id.begins_with("vn:osm:") or vn_chunk.source_id.begins_with("osm:live:") or vn_chunk.source_id.begins_with("asia:proc:"), "Vietnam chunk loads valid layer")
-	var scene := MainScene.instantiate()
+	var scene := (load("res://scenes/world_m3_map.tscn") as PackedScene).instantiate()
 	root.add_child(scene)
 	var original: ChunkKey = scene.pawn.get_chunk_key()
 	check(scene.pawn.pos.region_id == "vietnam" and reader.is_land_chunk(original.cx, original.cy), "F5 opens the national map")
+	check(reader.get_country_iso_at_chunk(original.cx, original.cy) == "VNM", "Default F5 spawn stays inside Vietnam (VNM), got %s" % reader.get_country_iso_at_chunk(original.cx, original.cy))
+	check(scene.zones.get_tiles_of_type(ZoneManager.ZoneType.STOCKPILE, 0).is_empty() and scene.zones.get_tiles_of_type(ZoneManager.ZoneType.HOME, 0).is_empty(), "New game has no pre-set base zones")
+	check(not scene.auto_gen_houses, "Default map disables fake procedural house generation")
+	for _vn_s in 12:
+		var vpos := reader.random_spawn(rng, false, "VNM")
+		var vck := vpos.to_chunk_key()
+		check(reader.get_country_iso_at_chunk(vck.cx, vck.cy) == "VNM" and reader.is_land_chunk(vck.cx, vck.cy), "VNM random_spawn stays inside Vietnam land")
 	scene.admin_input.text = "21.0285,105.8542"
 	scene._submit_admin()
 	scene.sim.streamer.wait_for_all_pending()
@@ -142,7 +149,7 @@ func run() -> void:
 	for rx in range(28, 34):
 		for ry in ChunkData.SIZE:
 			road_chunk.set_tile(rx, ry, ChunkData.TileType.ROAD)
-	ProceduralHouseGenerator.decorate_chunk(road_chunk)
+	HouseGen.decorate_chunk(road_chunk)
 	var rowhouse_count := 0
 	for ent: Dictionary in road_chunk.entities:
 		if String(ent.get("entity_id", "")).begins_with("vn_rowhouse_"):

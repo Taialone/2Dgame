@@ -153,17 +153,17 @@ static func draw_hud(map: Node2D, vp: Vector2, p_ck: ChunkKey) -> void:
 		if is_stock or is_crate:
 			var info: Dictionary = map.zones.get_tile_capacity_info(itile, map.sim, fid)
 			var total_stock: Dictionary = map.zones.get_stockpile_capacity(map.sim, fid)
-			var kind_str := "KHO CHỨA ĐỒ (Storage Crate)" if is_crate else "Ô KHO ĐẤT (Stockpile Tile)"
-			ilines.append("%s · %d/%d (Trống: %d)" % [kind_str, info["used"], info["capacity"], info["free"]])
+			var kind_str := "Storage Crate" if is_crate else "Stockpile Tile"
+			ilines.append("%s · %d/%d (Free: %d)" % [kind_str, info["used"], info["capacity"], info["free"]])
 			var items_dict: Dictionary = info.get("items", {}) as Dictionary
 			if not items_dict.is_empty():
 				var item_parts: PackedStringArray = []
 				for it_name in items_dict.keys():
 					item_parts.append("%s: %d" % [String(it_name).capitalize(), int(items_dict[it_name])])
-				ilines.append("Vật phẩm: %s" % ", ".join(item_parts))
+				ilines.append("Items: %s" % ", ".join(item_parts))
 			else:
-				ilines.append("Vật phẩm: (Trống)")
-			ilines.append("Toàn căn cứ: %d/%d (Trống: %d)" % [total_stock["used"], total_stock["capacity"], total_stock["free"]])
+				ilines.append("Items: (Empty)")
+			ilines.append("Colony Storage: %d/%d (Free: %d)" % [total_stock["used"], total_stock["capacity"], total_stock["free"]])
 		if map.use_national_map and map.sim.streamer.reader != null and "metadata" in map.sim.streamer.reader:
 			var tile_pos := WorldPosition.from_meters(map.sim.region_id, float(itile.x) + 0.5, float(itile.y) + 0.5, 0)
 			var tile_loc: String = map.Coordinates.format_location(tile_pos, map.sim.streamer.reader.get("metadata"))
@@ -175,12 +175,12 @@ static func draw_hud(map: Node2D, vp: Vector2, p_ck: ChunkKey) -> void:
 		map.draw_rect(inspect_rect, Color(0.04, 0.06, 0.07, 0.90))
 		map.draw_rect(inspect_rect, Color("63e0e8"), false, 1.0)
 		for j in ilines.size():
-			var col_line: Color = Color("8bd48b") if (ilines[j].begins_with("KHO") or ilines[j].begins_with("Ô KHO") or ilines[j].begins_with("GPS")) else (Color("63e0e8") if j == 0 else Color("e0dfca"))
+			var col_line: Color = Color("8bd48b") if (ilines[j].begins_with("Storage") or ilines[j].begins_with("Stockpile") or ilines[j].begins_with("Colony") or ilines[j].begins_with("GPS")) else (Color("63e0e8") if j == 0 else Color("e0dfca"))
 			map.draw_string(map.font, Vector2(vp.x - 446, 40 + j * 24), ilines[j], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, col_line)
 
 	map.draw_rect(Rect2(16, vp.y - 48, vp.x - 32, 30), Color(0.04, 0.06, 0.07, 0.88))
 	map.draw_string(map.font, Vector2(28, vp.y - 28), map.last_event_msg, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("97aaa4"))
-	map.draw_string(map.font, Vector2(28, vp.y - 54), "Edge/WASD: Camera · Q/E: Rotate · Tab: Work · R/F: Draft · Right-Click: Order · B: Wall · X: Dismount · T: GPS · Esc: Clear", HORIZONTAL_ALIGNMENT_LEFT, -1, 13)
+	map.draw_string(map.font, Vector2(28, vp.y - 54), "WASD/Edges: Camera · Q/E: Rotate · Right-Click: Move/Chop/Act · C: Chop · P: Stockpile · B: Wall · R/F: Draft · Tab: Work · Space: Pause · T: GPS · Esc: Cancel", HORIZONTAL_ALIGNMENT_LEFT, -1, 13)
 
 
 static func ensure_national_map_texture(map: Node2D) -> void:
@@ -371,7 +371,7 @@ static func draw_strategic_national_map(
 		map.draw_arc(cscr, 10.0, 0.0, TAU, 24, Color("f5d27a"), 2.0)
 		map.draw_circle(cscr, 4.0, Color("f5d27a"))
 		if c_pawn == map.pawn:
-			map.draw_string(map.font, cscr + Vector2(12.0, -6.0), "VỊ TRÍ HIỆN TẠI (%s)" % c_pawn.display_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("f5d27a"))
+			map.draw_string(map.font, cscr + Vector2(12.0, -6.0), "CURRENT POS (%s)" % c_pawn.display_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("f5d27a"))
 
 	var bar_target_px := 140.0
 	var bar_m := bar_target_px / maxf(px_per_m, 0.0000001)
@@ -388,4 +388,4 @@ static func draw_strategic_national_map(
 	map.draw_line(bar_pos + Vector2(bar_w, -5), bar_pos + Vector2(bar_w, 5), Color("e0dfca"), 2.0)
 	var bar_label := "%d km" % roundi(nice_m / 1000.0) if nice_m >= 1000.0 else "%d m" % roundi(nice_m)
 	map.draw_string(map.font, bar_pos + Vector2(0, -8), bar_label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("e0dfca"))
-	map.draw_string(map.font, Vector2(vp.x * 0.5 - 245.0, vp.y - 112.0), "Cuộn chuột lên: Phóng to xuống đường phố · Kéo chuột: Di chuyển toàn Châu Á · [T] GPS", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("8fd6e8"))
+	map.draw_string(map.font, Vector2(vp.x * 0.5 - 235.0, vp.y - 112.0), "Scroll Up: Zoom to Street View · Drag: Pan World Map · [T] GPS", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("8fd6e8"))

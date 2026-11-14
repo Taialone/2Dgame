@@ -7,7 +7,7 @@ extends SceneTree
 
 const WorldSimScript = preload("res://src/world/gameplay/world_simulation.gd")
 const PackReaderScript = preload("res://src/world/streaming/region_pack_reader.gd")
-const M3Scene = preload("res://scenes/world_m3_map.tscn")
+const HouseGen = preload("res://src/world/gameplay/procedural_house_generator.gd")
 
 
 var _failed: bool = false
@@ -201,7 +201,7 @@ func _test_world_sim_async_cutaway_and_inspect() -> void:
 
 
 func _test_world_m3_scene_integration() -> void:
-	var scene := M3Scene.instantiate()
+	var scene := (load("res://scenes/world_m3_map.tscn") as PackedScene).instantiate()
 	root.add_child(scene)
 	# Switch explicitly to Fixture mode to test deterministic cutaway & click inspection.
 	scene._load_world_mode(false)
@@ -236,7 +236,7 @@ func _test_auto_gen_houses_and_zombies() -> void:
 	# 2. ProceduralHouseGenerator creates enterable houses in empty chunks / outside domain.
 	var empty_chunk := ChunkData.new(ChunkKey.new("asia_uit_sample", 42, 42, 0), ChunkData.TileType.GRASS)
 	empty_chunk.source_id = "pack:outside_domain"
-	ProceduralHouseGenerator.decorate_chunk(empty_chunk)
+	HouseGen.decorate_chunk(empty_chunk)
 	var found_house := false
 	var found_door := false
 	for ent in empty_chunk.entities:
@@ -257,7 +257,7 @@ func _test_auto_gen_houses_and_zombies() -> void:
 	)
 	(sim.streamer as AsyncChunkStreamer).wait_for_all_pending()
 
-	var spawn_res := ProceduralHouseGenerator.spawn_house_near_player(sim)
+	var spawn_res: Dictionary = HouseGen.spawn_house_near_player(sim)
 	_must(spawn_res.get("ok") == true, "spawn_house_near_player must place a house on open grass near player")
 
 	var zm := WorldZombieManager.new()

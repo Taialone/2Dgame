@@ -297,7 +297,7 @@ static func draw_iso_colonist(map: Node2D, c_pawn: ColonistPawn) -> void:
 			var rtex := map.player_textures.get("player_v%d_%s_idle.png" % [pvar_m, m_dir], map.player_textures.get("player_%s_idle.png" % m_dir, null)) as Texture2D
 			if rtex != null:
 				draw_flipped_actor_tex(map, rtex, p_screen + Vector2(0.0, -5.0 * float(map.zoom_level)), vflip)
-		var vlabel := "Xe máy" if c_pawn.mounted_vehicle_tex.begins_with("motorbike_") else "Ô tô"
+		var vlabel := "Motorbike" if c_pawn.mounted_vehicle_tex.begins_with("motorbike_") else "Car"
 		map.draw_string(map.font, p_screen + Vector2(-24.0, 13.0 * float(map.zoom_level)), "%s [%s]" % [c_pawn.display_name, vlabel], HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("f5d27a") if c_pawn.is_selected else Color("8fd6e8"))
 		return
 
@@ -314,7 +314,7 @@ static func draw_iso_colonist(map: Node2D, c_pawn: ColonistPawn) -> void:
 	else:
 		map.draw_circle(p_screen, 5.0 * map.zoom_level, Color("e8c468"))
 	if ("pending_wanderers" in map) and map.pending_wanderers.has(c_pawn):
-		map.draw_string(map.font, p_screen + Vector2(-28.0, 14.0 * map.zoom_level), "? %s [Xin vào]" % c_pawn.display_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("ffdd66"))
+		map.draw_string(map.font, p_screen + Vector2(-28.0, 14.0 * map.zoom_level), "? %s [Wants to Join]" % c_pawn.display_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("ffdd66"))
 	elif map.colonists.size() > 1 or c_pawn.is_selected:
 		map.draw_string(map.font, p_screen + Vector2(-18.0, 14.0 * map.zoom_level), c_pawn.display_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("f5d27a") if c_pawn.is_selected else Color("e0dfca"))
 

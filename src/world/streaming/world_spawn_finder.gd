@@ -11,9 +11,9 @@ const Coordinates = preload("res://src/world/core/uit_coordinates.gd")
 static func create_world_simulation(national_mode: bool, initial_pos: WorldPosition, auto_gen_houses: bool) -> Dictionary:
 	if national_mode:
 		var reader := VietnamReader.new()
-		var spawn: WorldPosition = initial_pos if initial_pos != null else reader.random_spawn(RandomNumberGenerator.new(), auto_gen_houses)
+		var spawn: WorldPosition = initial_pos if initial_pos != null else reader.random_spawn(RandomNumberGenerator.new(), auto_gen_houses, "VNM")
 		var sim := WorldSimScript.new("vietnam", ChunkStreamer.SIM_RADIUS, reader, spawn, true, auto_gen_houses)
-		var msg := "Asia · Spawn %s · Natural Earth + VN OSM" % str(spawn.to_tile_coords())
+		var msg := "Vietnam · Spawn %s · Natural Earth + VN OSM" % str(spawn.to_tile_coords())
 		return {"sim": sim, "msg": msg}
 	var sim_fix := WorldSimScript.new(
 		"asia_uit_sample",

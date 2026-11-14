@@ -55,11 +55,14 @@ func _run() -> void:
 	var origin: Vector2i = scene.pawn.get_tile_coords()
 
 	# -------------------------------------------------------------
-	# 1. TEST STARTER STOCKPILE ZONE (Requirement 2 & 3)
+	# 1. VERIFY NO PRE-SET STARTER ZONES & TEST PLAYER STOCKPILE CAPACITIES
 	# -------------------------------------------------------------
-	print("\n[Step 1: Starter Default Stockpile Zone & Capacities]")
+	print("\n[Step 1: Blank Starter Zones & Player-Placed Stockpile Capacities]")
+	_assert(scene.zones.get_tiles_of_type(ZoneManager.ZoneType.STOCKPILE, 0).is_empty(), "New game starts without pre-set Stockpile zone")
+	_assert(scene.zones.get_tiles_of_type(ZoneManager.ZoneType.HOME, 0).is_empty(), "New game starts without pre-set Home zone")
+	scene.zones.paint_rect(origin + Vector2i(2, 0), origin + Vector2i(3, 1), ZoneManager.ZoneType.STOCKPILE, 0)
 	var stock_tiles: Array[Vector2i] = scene.zones.get_tiles_of_type(ZoneManager.ZoneType.STOCKPILE, 0)
-	_assert(stock_tiles.size() >= 4, "New game starts with default Stockpile zone (at least 2x2 = 4 tiles)")
+	_assert(stock_tiles.size() >= 4, "Player can paint 2x2 Stockpile zone (at least 4 tiles)")
 
 	var cap_info: Dictionary = scene.zones.get_stockpile_capacity(scene.sim, 0)
 	_assert(int(cap_info["capacity"]) >= 100, "Starter stockpile has capacity of at least 100 units (4 tiles x 25)")
@@ -97,6 +100,20 @@ func _run() -> void:
 	var ground_items_at_tree: Array = scene.sim.get_ground_items_at_tile(tree_tile, 0)
 	var stock_wood: int = int(scene.sim.get_colony_resource_ledger(scene.zones)["stockpile"].get("wood", 0))
 	_assert(not ground_items_at_tree.is_empty() or scene.pawn.carrying_item_id == "wood" or stock_wood >= 10, "Wood dropped, carried, or delivered to stockpile upon tree chop")
+
+	# Direct 1-click Right-Click on another tree auto-creates CHOP_TREE & assigns colonist immediately
+	var tree_tile_2 := _find_nearby_tree(scene.sim, origin)
+	if tree_tile_2.x != 2147483647:
+		scene.pawn.is_selected = true
+		scene.pawn.is_drafted = false
+		var rclick := InputEventMouseButton.new()
+		rclick.button_index = MOUSE_BUTTON_RIGHT
+		rclick.pressed = true
+		rclick.position = scene._screen_pos(WorldPosition.from_meters(scene.sim.region_id, float(tree_tile_2.x) + 0.5, float(tree_tile_2.y) + 0.5, 0)) - Vector2(0.0, 24.0)
+		scene._unhandled_input(rclick)
+		var rc_tickets: Array[JobTicket] = scene.scheduler.get_tickets_at_tile(tree_tile_2)
+		_assert(not rc_tickets.is_empty() and rc_tickets[0].job_type == JobTicket.JobType.CHOP_TREE, "Direct right-click on tree auto-creates CHOP_TREE ticket")
+		_assert(scene.pawn.current_job_id == rc_tickets[0].ticket_id, "Direct right-click immediately assigns CHOP_TREE to selected colonist")
 
 	# -------------------------------------------------------------
 	# 3. TEST HAULING & CARRY CAPACITY (Requirement 3 & 4)
