@@ -4,6 +4,20 @@ Game sinh tồn & quản lý căn cứ kiểu RimWorld trên bản đồ Toàn C
 
 ---
 
+## Ảnh chụp trong game (Screenshots)
+
+| Tổng quan căn cứ & mái nhà (OpenGL) | Nội thất & Auto Roof Cutaway (Góc 0) |
+|---|---|
+| ![Tổng quan căn cứ](previews/art-colony-roof.png) | ![Nội thất và Cutaway góc 0](previews/art-colony-rotation-0.png) |
+
+| Xoay camera Isometric (Góc 2) | Định hướng mỹ thuật nhà & nhân vật Pixel 2× |
+|---|---|
+| ![Xoay camera góc 2](previews/art-colony-rotation-2.png) | ![Mẫu nhà và nhân vật Pixel 2x](previews/pixel_direction/street_house_sample.png) |
+
+![Đội hình nhân vật Pixel 2x](previews/pixel_direction/survivor_lineup.png)
+
+---
+
 ## 1. Người mới tải về cần chuẩn bị gì?
 
 ### A. Chạy game & chỉnh sửa cơ bản
