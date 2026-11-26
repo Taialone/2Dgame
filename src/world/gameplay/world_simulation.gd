@@ -14,6 +14,7 @@ var floating_origin: FloatingOrigin
 var streamer: ChunkStreamer
 var player_inventory: Array[String] = []
 var active_colonists: Array = []
+var zones_ref: ZoneManager = null
 var total_walked_mm: int = 0
 var nav_revision: int = 0
 var _next_item_seq: int = 1
@@ -325,29 +326,98 @@ func get_ground_items_at_tile(tile: Vector2i, floor_id: int = 0) -> Array[Dictio
 	return hits
 
 
+func spawn_modern_loot(loot: Dictionary, tile: Vector2i, floor_id: int = 0) -> Dictionary:
+	var spawned: Dictionary = {}
+	for k_raw in loot.keys():
+		var k: String = String(k_raw)
+		var amt: int = int(loot[k_raw])
+		if k != "" and amt > 0:
+			spawn_ground_item(k, amt, tile, floor_id)
+			spawned[k] = int(spawned.get(k, 0)) + amt
+	return spawned
+
+
+func is_item_in_stockpile(item: Dictionary, zones: ZoneManager = null) -> bool:
+	var z: ZoneManager = zones if zones != null else zones_ref
+	if z == null or streamer == null or item.is_empty():
+		return false
+	var tile := Vector2i(int(item.get("tile_x", 0)), int(item.get("tile_y", 0)))
+	var fid := int(item.get("floor_id", 0))
+	if z.get_zone_at(tile, fid) == ZoneManager.ZoneType.STOCKPILE:
+		return true
+	var st := streamer.get_placed_structure(region_id, tile.x, tile.y, fid)
+	return String(st.get("id", "")) == "storage_crate"
+
+
+func is_pos_near_stockpile(wpos: WorldPosition, max_dist_m: float = 24.0, zones: ZoneManager = null) -> bool:
+	var z: ZoneManager = zones if zones != null else zones_ref
+	if wpos == null or z == null or streamer == null:
+		return false
+	for tile: Vector2i in z.get_tiles_of_type(ZoneManager.ZoneType.STOCKPILE, wpos.floor_id):
+		var spos := WorldPosition.from_meters(region_id, float(tile.x) + 0.5, float(tile.y) + 0.5, wpos.floor_id)
+		if wpos.distance_meters_to(spos) <= max_dist_m:
+			return true
+	for st_raw: Variant in streamer.placed_structures.values():
+		var st := st_raw as Dictionary
+		if int(st.get("floor_id", 0)) != wpos.floor_id or String(st.get("id", "")) != "storage_crate":
+			continue
+		var cpos := WorldPosition.from_meters(region_id, float(int(st.get("tile_x", 0))) + 0.5, float(int(st.get("tile_y", 0))) + 0.5, wpos.floor_id)
+		if wpos.distance_meters_to(cpos) <= max_dist_m:
+			return true
+	return false
+
+
+func consume_colony_item(item_type: String, amount: int, zones: ZoneManager = null) -> int:
+	if amount <= 0 or item_type == "" or streamer == null:
+		return 0
+	var remaining := amount
+	var total_taken := 0
+	for iid: String in streamer.ground_items.keys().duplicate():
+		if remaining <= 0:
+			break
+		var item := streamer.ground_items.get(iid, {}) as Dictionary
+		if String(item.get("item_type", "")) != item_type:
+			continue
+		if not is_item_in_stockpile(item, zones):
+			continue
+		var took := consume_ground_item(iid, remaining)
+		total_taken += took
+		remaining -= took
+	return total_taken
+
+
 func get_colony_resource_ledger(zones: ZoneManager = null) -> Dictionary:
-	var stockpile := {"wood": 0, "scrap": 0, "food": 0, "meal": 0, "medkit": 0}
-	var total := {"wood": 0, "scrap": 0, "food": 0, "meal": 0, "medkit": 0}
+	var z: ZoneManager = zones if zones != null else zones_ref
+	var stockpile := {
+		"wood": 0, "scrap": 0, "components": 0, "fuel": 0, "ammo": 0,
+		"medkit": 0, "cloth": 0, "food": 0, "meal": 0, "area_map": 0,
+	}
+	var total := {
+		"wood": 0, "scrap": 0, "components": 0, "fuel": 0, "ammo": 0,
+		"medkit": 0, "cloth": 0, "food": 0, "meal": 0, "area_map": 0,
+	}
 	for item in streamer.ground_items.values():
 		var d := item as Dictionary
 		var t := String(d.get("item_type", ""))
 		var c := int(d.get("count", 0))
 		total[t] = int(total.get(t, 0)) + c
-		if zones != null:
-			var tile := Vector2i(int(d.get("tile_x", 0)), int(d.get("tile_y", 0)))
-			var fid := int(d.get("floor_id", 0))
-			var is_stock := zones.get_zone_at(tile, fid) == ZoneManager.ZoneType.STOCKPILE
-			var st := streamer.get_placed_structure(region_id, tile.x, tile.y, fid)
-			var is_crate := String(st.get("id", "")) == "storage_crate"
-			if is_stock or is_crate:
-				stockpile[t] = int(stockpile.get(t, 0)) + c
+		if is_item_in_stockpile(d, z):
+			stockpile[t] = int(stockpile.get(t, 0)) + c
 	for p_raw in active_colonists:
 		if p_raw != null:
 			var itype: String = String(p_raw.get("carrying_item_id"))
 			var icount: int = int(p_raw.get("carrying_count"))
 			if itype != "" and icount > 0:
 				total[itype] = int(total.get(itype, 0)) + icount
-	var cap_info: Dictionary = zones.get_stockpile_capacity(self, 0) if zones != null else {"used": 0, "capacity": 0, "free": 0}
+			var inv_v: Variant = p_raw.get("inventory")
+			if inv_v is Dictionary:
+				var inv_d := inv_v as Dictionary
+				for ik in inv_d.keys():
+					var ik_s := String(ik)
+					var iv := int(inv_d[ik])
+					if ik_s != "" and iv > 0:
+						total[ik_s] = int(total.get(ik_s, 0)) + iv
+	var cap_info: Dictionary = z.get_stockpile_capacity(self, 0) if z != null else {"used": 0, "capacity": 0, "free": 0}
 	return {
 		"stockpile": stockpile,
 		"total": total,

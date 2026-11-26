@@ -10,6 +10,7 @@ from __future__ import annotations
 from pathlib import Path
 import math
 import random
+import subprocess
 
 from PIL import Image, ImageDraw
 
@@ -645,6 +646,18 @@ def draw_actor(name: str, survivor: bool, direction: str, frame: int, variant: i
 
 
 def generate_actors() -> None:
+    pixel_script = ROOT / "tools/aseprite/draw_pixel_style_sample.mjs"
+    if pixel_script.is_file():
+        subprocess.run(["node", str(pixel_script), "--export-actors"], cwd=ROOT, check=True)
+        return
+    master = ROOT / "tools/art_sources/survivor_gritty_master.png"
+    if master.is_file():
+        # Keep the authored sprite sheets when regenerating the legacy asset set.
+        subprocess.run([
+            str(ROOT / "tools/aseprite/aseprite.exe"), "--batch",
+            "--script", str(ROOT / "tools/aseprite/import_gritty_actors.lua"),
+        ], cwd=ROOT, check=True)
+        return
     for direction in ("front", "back", "side"):
         draw_actor(f"player_{direction}_idle.png", True, direction, -1, 0)
         draw_actor(f"player_{direction}_walk_0.png", True, direction, 0, 0)

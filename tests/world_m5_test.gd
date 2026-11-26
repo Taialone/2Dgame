@@ -105,7 +105,7 @@ func _run() -> void:
 	await process_frame
 	var wall_btn := Vector2(16.0 + 20.0, vp.y - 102.0 - 34.0 + 14.0)
 	scene._unhandled_input(_click_event(wall_btn, MOUSE_BUTTON_LEFT, true))
-	_assert(scene.placement == "bp_wood_wall", "clicking Architect tool selects bp_wood_wall while paused")
+	_assert(scene.placement == "tpl_cap4_small", "clicking Architect tool selects tpl_cap4_small while paused")
 	scene._unhandled_key_input(_key_event(KEY_ESCAPE))
 	_assert(scene.placement == "", "Escape clears tool selection")
 

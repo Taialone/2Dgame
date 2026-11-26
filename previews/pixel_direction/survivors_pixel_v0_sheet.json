@@ -1,0 +1,105 @@
+{ "frames": [
+   {
+    "filename": "survivors_pixel_v0 0.aseprite",
+    "frame": { "x": 0, "y": 0, "w": 128, "h": 176 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 176 },
+    "sourceSize": { "w": 128, "h": 176 },
+    "duration": 125
+   },
+   {
+    "filename": "survivors_pixel_v0 1.aseprite",
+    "frame": { "x": 128, "y": 0, "w": 128, "h": 176 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 176 },
+    "sourceSize": { "w": 128, "h": 176 },
+    "duration": 125
+   },
+   {
+    "filename": "survivors_pixel_v0 2.aseprite",
+    "frame": { "x": 256, "y": 0, "w": 128, "h": 176 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 176 },
+    "sourceSize": { "w": 128, "h": 176 },
+    "duration": 125
+   },
+   {
+    "filename": "survivors_pixel_v0 3.aseprite",
+    "frame": { "x": 384, "y": 0, "w": 128, "h": 176 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 176 },
+    "sourceSize": { "w": 128, "h": 176 },
+    "duration": 125
+   },
+   {
+    "filename": "survivors_pixel_v0 4.aseprite",
+    "frame": { "x": 512, "y": 0, "w": 128, "h": 176 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 176 },
+    "sourceSize": { "w": 128, "h": 176 },
+    "duration": 125
+   },
+   {
+    "filename": "survivors_pixel_v0 5.aseprite",
+    "frame": { "x": 640, "y": 0, "w": 128, "h": 176 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 176 },
+    "sourceSize": { "w": 128, "h": 176 },
+    "duration": 125
+   },
+   {
+    "filename": "survivors_pixel_v0 6.aseprite",
+    "frame": { "x": 768, "y": 0, "w": 128, "h": 176 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 176 },
+    "sourceSize": { "w": 128, "h": 176 },
+    "duration": 125
+   },
+   {
+    "filename": "survivors_pixel_v0 7.aseprite",
+    "frame": { "x": 896, "y": 0, "w": 128, "h": 176 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 176 },
+    "sourceSize": { "w": 128, "h": 176 },
+    "duration": 125
+   },
+   {
+    "filename": "survivors_pixel_v0 8.aseprite",
+    "frame": { "x": 1024, "y": 0, "w": 128, "h": 176 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 176 },
+    "sourceSize": { "w": 128, "h": 176 },
+    "duration": 125
+   }
+ ],
+ "meta": {
+  "app": "https://www.aseprite.org/",
+  "version": "1.3.18.6-10-g9cf3c128f-dev",
+  "image": "survivors_pixel_v0_sheet.png",
+  "format": "RGBA8888",
+  "size": { "w": 1152, "h": 176 },
+  "scale": "1",
+  "frameTags": [
+   { "name": "front_idle", "from": 0, "to": 0, "direction": "forward", "color": "#000000ff" },
+   { "name": "front_walk", "from": 1, "to": 2, "direction": "forward", "color": "#000000ff" },
+   { "name": "back_idle", "from": 3, "to": 3, "direction": "forward", "color": "#000000ff" },
+   { "name": "back_walk", "from": 4, "to": 5, "direction": "forward", "color": "#000000ff" },
+   { "name": "side_idle", "from": 6, "to": 6, "direction": "forward", "color": "#000000ff" },
+   { "name": "side_walk", "from": 7, "to": 8, "direction": "forward", "color": "#000000ff" }
+  ],
+  "layers": [
+   { "name": "Layer 1", "opacity": 255, "blendMode": "normal" }
+  ],
+  "slices": [
+  ]
+ }
+}

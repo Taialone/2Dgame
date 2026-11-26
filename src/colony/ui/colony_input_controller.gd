@@ -7,6 +7,95 @@ const VehicleRenderer = preload("res://src/world/render/world_vehicle_renderer.g
 const Navigation = preload("res://src/colony/pawn/colony_navigation.gd")
 const ColonistStepper = preload("res://src/colony/pawn/colonist_sim_stepper.gd")
 const JobScanner = preload("res://src/colony/jobs/colony_job_scanner.gd")
+const Leadership = preload("res://src/colony/pawn/colony_leadership.gd")
+const Tactics = preload("res://src/colony/combat/colony_tactics.gd")
+const Exploration = preload("res://src/colony/director/colony_exploration.gd")
+const Templates = preload("res://src/colony/building/building_templates.gd")
+const SaveManager = preload("res://src/colony/save/colony_save_manager.gd")
+const BuildingAdapter = preload("res://src/colony/building/building_adapter.gd")
+
+
+static func toggle_commander_mode(map: Node2D) -> void:
+	var target: ColonistPawn = map.get_direct_controlled_pawn() if map.has_method("get_direct_controlled_pawn") else Leadership.find_leader(map.colonists)
+	if target == null or target.downed or target.on_expedition:
+		target = Leadership.find_leader(map.colonists)
+	if target == null or target.downed or target.on_expedition:
+		map.commander_mode = false
+		map.direct_control_pawn_id = ""
+		map.last_event_msg = "No healthy survivor available for direct control"
+		return
+	if not map.commander_mode:
+		var had_job := target.current_job_id != ""
+		ColonistStepper.interrupt_player_order(map, target, had_job)
+		target.set_drafted(false)
+		target.player_controlled = true
+		for c_p: ColonistPawn in map.colonists:
+			c_p.is_selected = false
+		target.is_selected = true
+		map.pawn = target
+		map.direct_control_pawn_id = target.pawn_id
+		map.commander_mode = true
+		map.placement = ""
+		map.colony_hud.selected_tool_id = ""
+		map.attack_target = {}
+		map._focus_camera(target.pos)
+		map.last_event_msg = "DIRECT CONTROL: %s · WASD Move · LMB Attack · E Interact · ] Switch · [L] Exit" % target.display_name
+	else:
+		map.commander_mode = false
+		target.player_controlled = false
+		target.set_drafted(false)
+		target.clear_navigation()
+		target.attack_target = {}
+		map.direct_control_pawn_id = ""
+		map.attack_target = {}
+		map.last_event_msg = "MANAGEMENT MODE · %s resumes colony work" % target.display_name
+	map._refresh_window()
+
+
+static func cycle_direct_control_pawn(map: Node2D, explicit_pawn: ColonistPawn = null) -> ColonistPawn:
+	if map == null or map.colonists.is_empty():
+		return null
+	var healthy: Array[ColonistPawn] = []
+	for cp: ColonistPawn in map.colonists:
+		if cp != null and not cp.downed and not cp.on_expedition and not cp.is_prisoner:
+			healthy.append(cp)
+	if healthy.is_empty():
+		return null
+	var prev: ColonistPawn = map.get_direct_controlled_pawn()
+	var next_p: ColonistPawn = explicit_pawn if (explicit_pawn != null and healthy.has(explicit_pawn)) else null
+	if next_p == null:
+		var idx := healthy.find(prev)
+		next_p = healthy[(idx + 1) % healthy.size()] if idx >= 0 else healthy[0]
+	if prev != null and prev != next_p:
+		prev.player_controlled = false
+		prev.set_drafted(false)
+		prev.clear_navigation()
+	var had_job := next_p.current_job_id != ""
+	ColonistStepper.interrupt_player_order(map, next_p, had_job)
+	next_p.set_drafted(false)
+	next_p.player_controlled = true
+	for c_p: ColonistPawn in map.colonists:
+		c_p.is_selected = false
+	next_p.is_selected = true
+	map.pawn = next_p
+	map.direct_control_pawn_id = next_p.pawn_id
+	map.commander_mode = true
+	map._focus_camera(next_p.pos)
+	map.last_event_msg = "DIRECT CONTROL switched to %s (%s)" % [next_p.display_name, next_p.role_title]
+	map._refresh_window()
+	return next_p
+
+
+static func zombie_under_cursor(map: Node2D, point: Vector2, tile: Vector2i) -> Dictionary:
+	var expl: Exploration = map.exploration if ("exploration" in map) else null
+	for zombie: Dictionary in map.zombie_mgr.zombies:
+		var zpos := zombie["pos"] as WorldPosition
+		if expl != null and expl.enabled and not expl.is_tile_visible(zpos.to_tile_coords()):
+			continue
+		var sprite_hit := Rect2(map._screen_pos(zpos) - Vector2(18, 48) * map.zoom_level, Vector2(36, 52) * map.zoom_level)
+		if zpos.to_tile_coords() == tile or sprite_hit.has_point(point):
+			return zombie
+	return {}
 
 
 static func toggle_draft_selected(map: Node2D) -> void:
@@ -38,13 +127,25 @@ static func _select_architect_tool(map: Node2D, category: int, tool_id: String, 
 static func handle_key_input(map: Node2D, event: InputEvent) -> void:
 	if not (event is InputEventKey and event.pressed and not event.echo):
 		return
+	if map.leader_dialog.visible:
+		return
 	match event.physical_keycode:
 		KEY_Q:
 			map.rotate_camera(-1)
 			map.last_event_msg = "Camera angle: %d° (Q/E to rotate)" % (map.camera_rotation * 90)
 		KEY_E:
-			map.rotate_camera(1)
-			map.last_event_msg = "Camera angle: %d° (Q/E to rotate)" % (map.camera_rotation * 90)
+			if map.commander_mode:
+				var dp: ColonistPawn = map.get_direct_controlled_pawn()
+				if event.shift_pressed and dp != null:
+					ColonistStepper.barricade_door_at(map, dp, dp.get_tile_coords())
+				else:
+					ColonistStepper.direct_interact_nearby(map, dp)
+			else:
+				map.rotate_camera(1)
+				map.last_event_msg = "Camera angle: %d° (Q/E to rotate)" % (map.camera_rotation * 90)
+		KEY_BRACKETRIGHT:
+			if map.commander_mode:
+				cycle_direct_control_pawn(map)
 		KEY_X:
 			for c_x: ColonistPawn in map._get_selected_colonists():
 				if c_x.is_mounted():
@@ -54,13 +155,29 @@ static func handle_key_input(map: Node2D, event: InputEvent) -> void:
 			var labels := ["AUTO HIDE ROOF", "ALWAYS HIDE ROOF", "ALWAYS SHOW ROOF"]
 			map.last_event_msg = "Roof mode: " + labels[map.roof_mode]
 		KEY_V:
-			map.isometric_mode = not map.isometric_mode
-			map.last_event_msg = "View: " + ("ISOMETRIC PIXEL-ART" if map.isometric_mode else "TOP-DOWN DEBUG")
+			if not VehicleRenderer.VEHICLES_ENABLED or event.shift_pressed:
+				map.isometric_mode = not map.isometric_mode
+				map.last_event_msg = "View: " + ("ISOMETRIC PIXEL-ART" if map.isometric_mode else "TOP-DOWN DEBUG")
+			else:
+				_select_architect_tool(map, ColonyHud.ArchitectCategory.ORDERS, "salvage_vehicle", "Salvage Vehicles [V]: Drag/click street cars -> Scrap, Comp, Fuel · Esc: Cancel")
 		KEY_M:
-			map._load_world_mode(not map.use_national_map)
+			if event.shift_pressed:
+				map._load_world_mode(not map.use_national_map)
+			else:
+				var m_tile: Vector2i = map.pawn.get_tile_coords() if map.pawn != null else map.camera_focus_world_pos.to_tile_coords()
+				var m_floor: int = map.pawn.pos.floor_id if map.pawn != null else 0
+				var m_out: Dictionary = map.exploration.use_area_map(map.sim, m_tile, Exploration.AREA_MAP_RADIUS_M, m_floor)
+				map.last_event_msg = String(m_out.get("event_msg", ""))
 		KEY_F3:
 			map.show_debug_grid = not map.show_debug_grid
 			map.last_event_msg = "Debug grid: " + ("ON" if map.show_debug_grid else "OFF")
+		KEY_F5:
+			map.save_game(false)
+		KEY_F9:
+			map.load_game()
+		KEY_S:
+			if event.ctrl_pressed:
+				map.save_game(false)
 		KEY_O:
 			if event.ctrl_pressed:
 				var ck: ChunkKey = map.sim.player_pos.to_chunk_key()
@@ -71,6 +188,8 @@ static func handle_key_input(map: Node2D, event: InputEvent) -> void:
 					map.sim.floating_origin.origin_east_mm,
 					map.sim.floating_origin.origin_north_mm,
 				]
+			else:
+				_select_architect_tool(map, ColonyHud.ArchitectCategory.ORDERS, "scout_recon", "Scout Recon [O]: Click target tile/direction to dispatch Scout · Esc: Cancel")
 		KEY_U:
 			if event.ctrl_pressed:
 				map._clear_all_physics_bodies()
@@ -79,6 +198,9 @@ static func handle_key_input(map: Node2D, event: InputEvent) -> void:
 				map._sync_physics_bodies_for_loaded_chunks()
 				map.zombie_mgr.sync_with_loaded_chunks(map.sim, map.safe_spawn_pos)
 				map.last_event_msg = "Unloaded & reloaded all chunks (preserving deltas)"
+			elif Templates.is_template_tool(map.placement):
+				map.template_rotation = (map.template_rotation + 1) & 3
+				map.last_event_msg = "Rotate Template [U]: Facing %s" % Templates.ROT_LABELS[map.template_rotation]
 		KEY_G:
 			if event.ctrl_pressed:
 				var hres: Dictionary = ProceduralHouseGenerator.spawn_house_near_player(map.sim)
@@ -94,25 +216,49 @@ static func handle_key_input(map: Node2D, event: InputEvent) -> void:
 					map.last_event_msg = "Spawned debug house: %s at (%d, %d)" % [String(hres["entity_id"]), int(hres["wx"]), int(hres["wy"])]
 				else:
 					map.last_event_msg = "Not enough open grass nearby for a debug house"
+			else:
+				Tactics.order_hold_position(map, map._get_selected_colonists())
 		KEY_Z:
 			if event.ctrl_pressed:
 				var added: int = map.zombie_mgr.spawn_wave_near_player(map.sim, 4)
 				map.last_event_msg = "Spawned %d zombies nearby (Total: %d)" % [added, map.zombie_mgr.zombies.size()]
+			else:
+				map.tactical_cursor_order = "attack_move"
+				map.last_event_msg = "Attack-Move [Z]: Right-click target tile"
+		KEY_Y:
+			map.tactical_cursor_order = "patrol"
+			map.last_event_msg = "Patrol [Y]: Right-click patrol endpoint"
 		KEY_SPACE:
 			map.tactical_paused = not map.tactical_paused
-		KEY_1, KEY_2, KEY_3:
-			map.sim_time_scale = float(event.physical_keycode - KEY_1 + 1)
+		KEY_1, KEY_2, KEY_3, KEY_4, KEY_5:
+			var slot: int = int(event.physical_keycode) - int(KEY_1) + 1
+			if event.ctrl_pressed:
+				Tactics.assign_control_group(map, slot)
+			elif event.alt_pressed and slot <= 3:
+				map.sim_time_scale = float(slot)
+			elif not Tactics.select_control_group(map, slot) and slot <= 3:
+				map.sim_time_scale = float(slot)
 		KEY_R, KEY_F:
 			toggle_draft_selected(map)
+		KEY_L:
+			if event.ctrl_pressed:
+				map.load_game()
+			else:
+				toggle_commander_mode(map)
 		KEY_TAB:
 			map.colony_hud.show_work_tab = not map.colony_hud.show_work_tab
 			map.queue_redraw()
 		KEY_N:
 			if event.ctrl_pressed:
-				map.trigger_storyteller_distress()
+				map.trigger_storyteller_distress(true)
+			else:
+				Tactics.cycle_stance(map, map._get_selected_colonists())
 		KEY_K:
 			if event.ctrl_pressed:
 				map.trigger_storyteller_raid()
+			else:
+				map.active_formation = (int(map.active_formation) + 1) % 3
+				map.last_event_msg = "Formation: %s" % Tactics.FORMATION_LABELS[int(map.active_formation)]
 		KEY_C:
 			_select_architect_tool(map, ColonyHud.ArchitectCategory.ORDERS, "chop_tree", "Chop Trees [C]: Drag/click trees · Or Right-Click a tree anytime to chop · Esc: Cancel")
 		KEY_DELETE, KEY_BACKSPACE:
@@ -120,13 +266,14 @@ static func handle_key_input(map: Node2D, event: InputEvent) -> void:
 		KEY_P:
 			_select_architect_tool(map, ColonyHud.ArchitectCategory.ZONES, "zone_stockpile", "Stockpile [P]: Drag left mouse to paint storage area · Right-Click / Esc: Cancel")
 		KEY_B:
-			_select_architect_tool(map, ColonyHud.ArchitectCategory.STRUCTURE, "bp_wood_wall", "Wood Wall [B]: Drag to plan a wall line · Right-Click / Esc: Cancel")
+			_select_architect_tool(map, ColonyHud.ArchitectCategory.STRUCTURE, "tpl_cap4_small", "Small House 4x4 [B]: Click to place · [U] Rotate · Right-Click / Esc: Cancel")
 		KEY_J:
 			_select_architect_tool(map, ColonyHud.ArchitectCategory.ZONES, "zone_home", "Home Zone [J]: Drag left mouse to paint Home area · Right-Click / Esc: Cancel")
 		KEY_ESCAPE:
 			map.placement = ""
 			map.colony_hud.selected_tool_id = ""
 			map.selecting = false
+			map.tactical_cursor_order = ""
 		KEY_T:
 			open_teleport_dialog(map)
 	map.queue_redraw()
@@ -140,6 +287,9 @@ static func handle_mouse_input(map: Node2D, event: InputEvent) -> void:
 	if event is InputEventMouseMotion:
 		if event.button_mask & MOUSE_BUTTON_MASK_MIDDLE:
 			map._pan_camera(-map._screen_delta(event.relative))
+		elif map.minimap.dragging and (event.button_mask & MOUSE_BUTTON_MASK_LEFT):
+			if not map.commander_mode or map.tactical_paused:
+				map._focus_camera(map.minimap.screen_to_world_pos(event.position, map, map.get_viewport_rect().size))
 		elif map.selecting and map.is_strategic_zoom() and (event.button_mask & MOUSE_BUTTON_MASK_LEFT):
 			map._pan_camera(-map._screen_delta(event.relative))
 		if map.selecting:
@@ -149,10 +299,8 @@ static func handle_mouse_input(map: Node2D, event: InputEvent) -> void:
 		match event.button_index:
 			MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN:
 				if event.pressed:
-					var min_z: float = map.MIN_NATIONAL_ZOOM if map.use_national_map else map.MIN_LOCAL_ZOOM
 					var base_z: float = map.target_zoom_level if map._zoom_animating else map.zoom_level
-					var step_factor: float = 1.65 if base_z < 0.02 else (1.40 if base_z < map.STRATEGIC_ZOOM_THRESHOLD else 1.15)
-					var next_z := clampf(base_z * (step_factor if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0 / step_factor), min_z, map.MAX_ZOOM)
+					var next_z := clampf(base_z * (1.15 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0 / 1.15), map.MIN_LOCAL_ZOOM, map.MAX_ZOOM)
 					map.set_zoom_target(next_z, event.position)
 			MOUSE_BUTTON_LEFT:
 				if event.pressed:
@@ -165,6 +313,34 @@ static func handle_mouse_input(map: Node2D, event: InputEvent) -> void:
 								open_teleport_dialog(map)
 							elif hud_res.has("draft_toggle"):
 								toggle_draft_selected(map)
+							elif hud_res.has("commander_toggle"):
+								toggle_commander_mode(map)
+							elif hud_res.has("save_game"):
+								map.save_game(false)
+							elif hud_res.has("load_game"):
+								map.load_game()
+							elif hud_res.has("unlock_leader_skill"):
+								var res_s := Leadership.unlock_leader_skill(Leadership.find_leader(map.colonists), String(hud_res["unlock_leader_skill"]))
+								map.last_event_msg = String(res_s.get("msg", ""))
+							elif hud_res.has("select_research"):
+								var res_r: Dictionary = map.power_mgr.set_active_research(String(hud_res["select_research"]), map.colonists)
+								if bool(res_r.get("ok", false)):
+									map.last_event_msg = "Researching: %s" % String(res_r.get("label", ""))
+								else:
+									map.last_event_msg = String(res_r.get("reason", "Cannot research"))
+							elif hud_res.has("cycle_stance"):
+								Tactics.cycle_stance(map, map._get_selected_colonists())
+							elif hud_res.has("cycle_formation"):
+								map.active_formation = (int(map.active_formation) + 1) % 3
+								map.last_event_msg = "Formation: %s" % Tactics.FORMATION_LABELS[int(map.active_formation)]
+							elif hud_res.has("order_hold"):
+								Tactics.order_hold_position(map, map._get_selected_colonists())
+							elif hud_res.has("order_attack_move"):
+								map.tactical_cursor_order = "attack_move"
+								map.last_event_msg = "Attack-Move [Z]: Right-click target tile"
+							elif hud_res.has("order_patrol"):
+								map.tactical_cursor_order = "patrol"
+								map.last_event_msg = "Patrol [Y]: Right-click patrol endpoint"
 							elif hud_res.has("alert_toggle"):
 								map.colony_alert_active = not map.colony_alert_active
 								map.last_event_msg = "ALERT ON: Civilians taking shelter!" if map.colony_alert_active else "Alert cleared · Colonists resume normal duties"
@@ -183,19 +359,39 @@ static func handle_mouse_input(map: Node2D, event: InputEvent) -> void:
 									f_out = map.factions_mgr.start_expedition("supply_scavenge", map.colonists, drop_t, fl_id, map.scheduler)
 								if not f_out.is_empty():
 									map.last_event_msg = String(f_out.get("event_msg", ""))
+							elif hud_res.has("use_area_map"):
+								var m_tile: Vector2i = map.pawn.get_tile_coords() if map.pawn != null else map.camera_focus_world_pos.to_tile_coords()
+								var m_floor: int = map.pawn.pos.floor_id if map.pawn != null else 0
+								var m_out: Dictionary = map.exploration.use_area_map(map.sim, m_tile, Exploration.AREA_MAP_RADIUS_M, m_floor)
+								map.last_event_msg = String(m_out.get("event_msg", ""))
+							elif hud_res.has("caravan_poi"):
+								var pid_poi: String = String(hud_res["caravan_poi"])
+								var poi_rec: Dictionary = map.exploration.discovered_pois.get(pid_poi, {}) as Dictionary
+								var base_t: Vector2i = map.pawn.get_tile_coords() if map.pawn != null else Vector2i.ZERO
+								var b_fl: int = map.pawn.pos.floor_id if map.pawn != null else 0
+								var sel_sq: Array[ColonistPawn] = map._get_selected_colonists()
+								if sel_sq.is_empty():
+									sel_sq = map.factions_mgr.get_available_defenders(map.colonists)
+								var car_res: Dictionary = map.factions_mgr.start_poi_caravan(poi_rec, sel_sq, base_t, b_fl, map.sim, map.scheduler, map.exploration, true)
+								map.last_event_msg = String(car_res.get("event_msg", ""))
 							elif hud_res.has("bill_updated"):
 								map.last_event_msg = "Updated Workbench Production Bills."
 							elif hud_res.has("accept_wanderer"):
 								map.accept_wanderer(hud_res["accept_wanderer"] as ColonistPawn)
+							elif hud_res.has("decline_wanderer"):
+								map.decline_wanderer(hud_res["decline_wanderer"] as ColonistPawn)
 							elif hud_res.has("selected_colonist_index"):
 								var s_idx := int(hud_res["selected_colonist_index"])
 								if s_idx >= 0 and s_idx < map.colonists.size():
-									if not event.shift_pressed:
-										for c_p: ColonistPawn in map.colonists:
-											c_p.is_selected = false
-									map.colonists[s_idx].is_selected = true
-									map.pawn = map.colonists[s_idx]
-									map._focus_camera(map.pawn.pos)
+									if map.commander_mode:
+										cycle_direct_control_pawn(map, map.colonists[s_idx])
+									else:
+										if not event.shift_pressed:
+											for c_p: ColonistPawn in map.colonists:
+												c_p.is_selected = false
+										map.colonists[s_idx].is_selected = true
+										map.pawn = map.colonists[s_idx]
+										map._focus_camera(map.pawn.pos)
 							else:
 								map.placement = String(hud_res.get("tool", ""))
 								if hud_res.has("work_updated"):
@@ -203,12 +399,25 @@ static func handle_mouse_input(map: Node2D, event: InputEvent) -> void:
 								elif not hud_res.has("work_tab_toggled"):
 									map.last_event_msg = "Tool: %s" % map.placement if map.placement != "" else "Cleared tool"
 							return
-						if map.colony_hud.is_pointer_over_ui(event.position, map.get_viewport_rect().size):
+						var vp_cur := map.get_viewport_rect().size
+						if map.minimap.get_rect(vp_cur).has_point(event.position):
+							map.minimap.dragging = true
+							if not map.commander_mode or map.tactical_paused:
+								map._focus_camera(map.minimap.screen_to_world_pos(event.position, map, vp_cur))
+							return
+						if map.colony_hud.is_pointer_over_ui(event.position, vp_cur):
+							return
+						if map.commander_mode and map.placement == "":
+							var ctrl_d: ColonistPawn = map.get_direct_controlled_pawn()
+							if ctrl_d != null:
+								ColonistStepper.direct_attack_toward(map, ctrl_d, event.position, map.screen_to_world_pos(event.position))
 							return
 						map.selecting = true
 						map.select_start = event.position
 						map.select_end = map.select_start
 						map.designation_start_tile = tile
+				elif map.minimap.dragging:
+					map.minimap.dragging = false
 				elif map.selecting:
 					map.selecting = false
 					if map.colony_hud.is_pointer_over_ui(event.position, map.get_viewport_rect().size):
@@ -278,6 +487,34 @@ static func handle_mouse_input(map: Node2D, event: InputEvent) -> void:
 							return
 					var sel_pawns: Array[ColonistPawn] = map._get_selected_colonists()
 					if sel_pawns.is_empty():
+						return
+					# In Management Mode, context orders own the leader until [L] cycles back to AI.
+					for controlled: ColonistPawn in sel_pawns:
+						if controlled.is_leader and not controlled.downed and not controlled.on_expedition:
+							ColonistStepper.interrupt_player_order(map, controlled)
+							controlled.player_controlled = true
+							# Group movement retains the group's explicit combat stance.
+							if sel_pawns.size() == 1:
+								controlled.set_drafted(false)
+					var enemy := zombie_under_cursor(map, event.position, tile)
+					if not enemy.is_empty():
+						for attacker: ColonistPawn in sel_pawns:
+							if attacker.downed or attacker.on_expedition:
+								continue
+							ColonistStepper.interrupt_player_order(map, attacker)
+							attacker.set_drafted(true)
+							attacker.attack_target = enemy
+						map.attack_target = enemy
+						map.tactical_cursor_order = ""
+						map.last_event_msg = "Attack ordered · Right-click ground to move"
+						return
+					if map.tactical_cursor_order == "attack_move":
+						Tactics.order_attack_move(map, sel_pawns, tile)
+						map.tactical_cursor_order = ""
+						return
+					if map.tactical_cursor_order == "patrol":
+						Tactics.order_patrol(map, sel_pawns, tile)
+						map.tactical_cursor_order = ""
 						return
 					var lead: ColonistPawn = map.pawn if map.pawn != null and map.pawn.is_selected else sel_pawns[0]
 					var surv_at: Dictionary = map._find_unrescued_survivor_at(tile)
@@ -357,8 +594,14 @@ static func handle_mouse_input(map: Node2D, event: InputEvent) -> void:
 									lead.pending_interact_entity = {}
 									map.last_event_msg = Navigation.explain_unreachable(map.sim, c_start, tile, lead.pos.floor_id)
 							return
-					var veh_at: Dictionary = VehicleRenderer.find_vehicle_at(map, event.position, tile)
-					if not veh_at.is_empty() and not lead.downed:
+					var veh_at: Dictionary = VehicleRenderer.find_vehicle_at(map, event.position, tile) if VehicleRenderer.VEHICLES_ENABLED else {}
+					if VehicleRenderer.VEHICLES_ENABLED and not veh_at.is_empty() and not lead.downed:
+						if event.shift_pressed and not lead.is_drafted:
+							var salv_t: JobTicket = JobScanner.designate_salvage_vehicle(map.sim, map.scheduler, veh_at, lead.pos.floor_id)
+							if salv_t != null:
+								map.scheduler.force_assign_ticket(lead, salv_t)
+								map.last_event_msg = "%s: Salvaging vehicle at %s." % [lead.display_name, str(veh_at.get("tile", tile))]
+								return
 						var wm := veh_at.get("world_m", Vector2.ZERO) as Vector2
 						var vpos := WorldPosition.from_meters(map.sim.region_id, wm.x, wm.y, lead.pos.floor_id)
 						lead.pending_interact_entity = {}
@@ -380,14 +623,9 @@ static func handle_mouse_input(map: Node2D, event: InputEvent) -> void:
 						sp_clear.pending_mount_vehicle = {}
 						sp_clear.pending_interact_entity = {}
 					if lead.is_drafted:
-						var clicked_zombie: Dictionary = {}
-						for zombie: Dictionary in map.zombie_mgr.zombies:
-							var pos := zombie["pos"] as WorldPosition
-							var sprite_hit := Rect2(map._screen_pos(pos) - Vector2(18, 48) * map.zoom_level, Vector2(36, 52) * map.zoom_level)
-							if pos.to_tile_coords() == tile or sprite_hit.has_point(event.position):
-								clicked_zombie = zombie
-								tile = pos.to_tile_coords()
-								break
+						var clicked_zombie: Dictionary = zombie_under_cursor(map, event.position, tile)
+						if not clicked_zombie.is_empty():
+							tile = (clicked_zombie["pos"] as WorldPosition).to_tile_coords()
 						for sp_atk: ColonistPawn in sel_pawns:
 							sp_atk.attack_target = clicked_zombie if sp_atk.is_drafted else {}
 						if not clicked_zombie.is_empty():
@@ -396,48 +634,48 @@ static func handle_mouse_input(map: Node2D, event: InputEvent) -> void:
 
 
 static func order_group_move(map: Node2D, pawns: Array[ColonistPawn], tile: Vector2i) -> void:
-	var used: Dictionary = {}
-	var moved := 0
+	var moving_pawns: Array[ColonistPawn] = []
+	var reachable_pawns: Array[ColonistPawn] = []
 	var reason := ""
 	for p in pawns:
-		if p.downed:
+		if p == null or p.downed:
 			continue
+		moving_pawns.append(p)
 		var p_start := p.get_tile_coords()
-		var direct_ok := (p_start == tile) or not Navigation.find_path(map.sim, p_start, tile, p.pos.floor_id).is_empty()
+		if p_start == tile or not Navigation.find_path(map.sim, p_start, tile, p.pos.floor_id).is_empty():
+			reachable_pawns.append(p)
+		else:
+			p.clear_navigation()
+			p.target_world_pos = null
+			p.attack_target = {}
+			p.state = ColonistPawn.State.IDLE
+			if reason == "":
+				reason = Navigation.explain_unreachable(map.sim, p_start, tile, p.pos.floor_id)
+	if moving_pawns.is_empty():
+		return
+	var dest_map := Tactics.compute_formation_tiles(map.sim, reachable_pawns, tile, int(map.active_formation), map.facing_dir) if not reachable_pawns.is_empty() else {}
+	var moved := 0
+	for p in reachable_pawns:
+		var p_start := p.get_tile_coords()
+		var dest: Vector2i = dest_map.get(p.pawn_id, tile) as Vector2i
+		ColonistStepper.interrupt_player_order(map, p)
 		var assigned := false
-		if direct_ok:
-			for radius in range(0, 4):
-				for dy in range(-radius, radius + 1):
-					for dx in range(-radius, radius + 1):
-						if maxi(absi(dx), absi(dy)) != radius:
-							continue
-						var dest := tile + Vector2i(dx, dy)
-						if used.has(dest):
-							continue
-						if radius > 0:
-							var adj_path := Navigation.find_path(map.sim, tile, dest, p.pos.floor_id)
-							if adj_path.is_empty() or Navigation.path_length(adj_path) > float(radius) + 2.5:
-								continue
-						var path := Navigation.find_path(map.sim, p_start, dest, p.pos.floor_id)
-						if path.is_empty():
-							continue
-						used[dest] = true
-						p.clear_navigation()
-						p.nav_path_tiles = path.slice(Navigation.steering_index(map.sim, p.pos, path))
-						p.target_world_pos = WorldPosition.new(map.sim.region_id, dest.x * 1000 + 500, dest.y * 1000 + 500, p.pos.floor_id)
-						p.state = ColonistPawn.State.MOVING
-						var old: JobTicket = map.scheduler.get_ticket(p.current_job_id)
-						if old != null:
-							old.release_reservation()
-						p.current_job_id = ""
-						p.active_need_goal = ""
-						assigned = true
-						moved += 1
-						break
-					if assigned:
-						break
-				if assigned:
-					break
+		if p_start == dest:
+			p.clear_navigation()
+			p.target_world_pos = null
+			p.state = ColonistPawn.State.IDLE
+			assigned = true
+			moved += 1
+		else:
+			var path := Navigation.find_path(map.sim, p_start, dest, p.pos.floor_id)
+			if not path.is_empty():
+				p.clear_navigation()
+				p.nav_path_tiles = path.slice(Navigation.steering_index(map.sim, p.pos, path))
+				p.target_world_pos = WorldPosition.new(map.sim.region_id, dest.x * 1000 + 500, dest.y * 1000 + 500, p.pos.floor_id)
+				p.state = ColonistPawn.State.MOVING
+				p.tactical_order = ColonistPawn.TacticalOrder.NONE
+				assigned = true
+				moved += 1
 		if not assigned:
 			p.clear_navigation()
 			p.target_world_pos = null
@@ -478,6 +716,10 @@ static func tool_to_buildable_kind(tool_id: String) -> int:
 			return BlueprintManager.BuildableKind.GENERATOR
 		"bp_fridge":
 			return BlueprintManager.BuildableKind.FRIDGE
+		"bp_watchtower":
+			return BlueprintManager.BuildableKind.WATCHTOWER
+		"bp_gate":
+			return BlueprintManager.BuildableKind.GATE
 		_:
 			return -1
 
@@ -505,6 +747,12 @@ static func designate_rect(map: Node2D, tile: Vector2i) -> void:
 			var planted_q := ColonyJobRunner.queue_growing_jobs(map.sim, map.zones, map.scheduler)
 			map._refresh_window()
 			map.last_event_msg = "Painted Growing Zone (%s -> %s) · %d farm jobs queued." % [min_t, max_t, planted_q]
+			return
+		"zone_forestry":
+			map.zones.paint_rect(min_t, max_t, ZoneManager.ZoneType.FORESTRY, floor_id)
+			var chopped_q := ColonyJobRunner.queue_forestry_jobs(map.sim, map.zones, map.scheduler, floor_id)
+			map._refresh_window()
+			map.last_event_msg = "Painted Logging Zone (%s -> %s) · %d tree(s) queued." % [min_t, max_t, chopped_q]
 			return
 		"zone_clear":
 			map.zones.paint_rect(min_t, max_t, ZoneManager.ZoneType.NONE, floor_id)
@@ -547,6 +795,77 @@ static func designate_rect(map: Node2D, tile: Vector2i) -> void:
 			var n_dec := ColonyJobRunner.designate_deconstruct_rect(map.sim, map.blueprints, map.scheduler, min_t, max_t, floor_id)
 			map.last_event_msg = "Designated %d structures to deconstruct." % n_dec
 			return
+		"salvage_vehicle":
+			var vrect := Rect2i(min_t - Vector2i(1, 1), max_t - min_t + Vector2i(3, 3))
+			var vehs := VehicleRenderer.collect_visible_vehicles(map, vrect)
+			if vehs.is_empty() and min_t == max_t:
+				var single_v := VehicleRenderer.find_vehicle_at(map, map.select_end, min_t)
+				if not single_v.is_empty():
+					vehs.append(single_v)
+			var n_salv := 0
+			for veh: Dictionary in vehs:
+				var t_s := JobScanner.designate_salvage_vehicle(map.sim, map.scheduler, veh, floor_id)
+				if t_s != null:
+					n_salv += 1
+			map.last_event_msg = "Marked %d vehicle(s) to salvage." % n_salv if n_salv > 0 else "No vehicles found in selected area."
+			return
+		"scavenge_building":
+			var n_scav := 0
+			var scan_pts: Array[Vector2i] = [tile]
+			for ty in range(min_t.y, max_t.y + 1):
+				for tx in range(min_t.x, max_t.x + 1):
+					var p := Vector2i(tx, ty)
+					if p != tile:
+						scan_pts.append(p)
+					if scan_pts.size() >= 64:
+						break
+				if scan_pts.size() >= 64:
+					break
+			for pt in scan_pts:
+				var insp: Dictionary = map.sim.inspect_tile(pt.x, pt.y, floor_id)
+				for ent: Dictionary in insp.get("entities", []):
+					if String(ent.get("kind", ent.get("role", ""))) == "building":
+						var t_sc := JobScanner.designate_scavenge_building(map.sim, map.scheduler, ent, pt, floor_id)
+						if t_sc != null:
+							n_scav += 1
+			map.last_event_msg = "Queued Scavenge for %d building(s)." % n_scav if n_scav > 0 else "No unlooted building found at target."
+			return
+		"scout_recon":
+			var sel_s: Array[ColonistPawn] = map._get_selected_colonists()
+			var scout: ColonistPawn = Exploration.pick_best_scout(sel_s if not sel_s.is_empty() else map.colonists)
+			var sc_res: Dictionary = Exploration.dispatch_scout_recon(map, scout, tile)
+			map.last_event_msg = String(sc_res.get("event_msg", ""))
+			return
+		"adapt_building":
+			var bldg := BuildingAdapter.find_building_at_tile(map.sim, tile, floor_id)
+			if bldg.is_empty():
+				map.last_event_msg = "Click inside an existing building to adapt it"
+				return
+			map.work_menu.clear()
+			for r_key: String in ["warehouse", "shelter", "clinic", "workshop"]:
+				var spec := BuildingAdapter.ROLES[r_key] as Dictionary
+				var cost_s := Templates.format_cost_short(spec["cost"] as Dictionary)
+				map.work_menu.add_item("Adapt -> %s (%s)" % [String(spec["label"]), cost_s])
+				map.work_menu.set_item_metadata(map.work_menu.item_count - 1, {"kind": "adapt_building", "building": bldg, "role": r_key, "floor_id": floor_id})
+			var mpt: Vector2 = map.mouse_screen_pos
+			map.work_menu.position = Vector2i(mpt) if map.get_viewport().gui_embed_subwindows else Vector2i(map.get_viewport().get_screen_transform() * mpt)
+			map.work_menu.popup()
+			return
+		"barricade_door":
+			ColonistStepper.barricade_door_at(map, map.pawn, tile)
+			return
+		"clear_area":
+			var squad: Array[ColonistPawn] = map._get_selected_colonists()
+			if squad.is_empty():
+				squad = map.factions_mgr.get_available_defenders(map.colonists)
+			if squad.is_empty():
+				map.last_event_msg = "No healthy defenders available to clear area"
+				return
+			for sp: ColonistPawn in squad:
+				sp.set_drafted(true)
+			var center_t := (min_t + max_t) / 2
+			Tactics.order_attack_move(map, squad, center_t)
+			return
 		"cancel":
 			var canceled := 0
 			for ty in range(min_t.y, max_t.y + 1):
@@ -558,8 +877,26 @@ static func designate_rect(map: Node2D, tile: Vector2i) -> void:
 			map.last_event_msg = "Canceled %d blueprints / jobs." % canceled
 			return
 
+	if Templates.is_template_tool(map.placement):
+		var tpl_res: Dictionary = Templates.place_template(map.sim, map.blueprints, map.scheduler, map.power_mgr, map.placement, tile, map.template_rotation, floor_id)
+		if bool(tpl_res.get("ok", false)):
+			map.last_event_msg = "Planned %s (%d tiles · %s) · %s" % [
+				String(tpl_res.get("label", "")),
+				int(tpl_res.get("placed", 0)),
+				Templates.format_cost_short(tpl_res.get("cost", {}) as Dictionary),
+				"Space to resume" if map.tactical_paused else "Undrafted builders will haul & build",
+			]
+			map._refresh_window()
+		else:
+			map.last_event_msg = String(tpl_res.get("reason", "Cannot place template here."))
+		return
+
 	var kind := tool_to_buildable_kind(map.placement)
 	if kind < 0:
+		return
+	var bid := String(BlueprintManager.CATALOG[kind]["id"])
+	if not map.power_mgr.is_buildable_unlocked(bid):
+		map.last_event_msg = "Locked: research required tech in Tech panel"
 		return
 	var placed := 0
 	var rejected := ""
@@ -640,13 +977,38 @@ static func open_teleport_dialog(map: Node2D) -> void:
 	map.admin_input.select_all()
 
 
+static func open_leader_dialog(map: Node2D) -> void:
+	map.leader_name_input.text = map.leader_name
+	map.leader_continue_btn.visible = SaveManager.has_save_file()
+	map.tactical_paused = true
+	map.leader_dialog.popup_centered()
+	map.leader_name_input.grab_focus()
+	map.leader_name_input.select_all()
+
+
+static func confirm_leader_name(map: Node2D) -> void:
+	var n: String = String(map.leader_name_input.text).strip_edges().left(20)
+	if n.is_empty():
+		n = "Leader"
+	map.rename_leader(n)
+	if map.leader_dialog.visible:
+		map.leader_dialog.hide()
+	map.tactical_paused = false
+
+
 static func setup_colony_ui(map: Node2D) -> void:
 	map.add_child(map.work_menu)
 	map.work_menu.index_pressed.connect(func(index: int):
+		var meta_v: Variant = map.work_menu.get_item_metadata(index)
+		if meta_v is Dictionary and String((meta_v as Dictionary).get("kind", "")) == "adapt_building":
+			var md := meta_v as Dictionary
+			var ares := BuildingAdapter.adapt_building(map, md["building"] as Dictionary, String(md["role"]), int(md.get("floor_id", 0)))
+			map.last_event_msg = "Adapted building -> %s!" % String(ares.get("label", "")) if bool(ares.get("ok", false)) else String(ares.get("reason", "Adapt failed"))
+			return
 		var owner_pawn := map.work_menu.get_meta("target_pawn", null) as ColonistPawn
 		if owner_pawn == null:
 			owner_pawn = map.pawn
-		var assigned: bool = map.scheduler.force_assign_ticket(owner_pawn, map.scheduler.get_ticket(map.work_menu.get_item_metadata(index)))
+		var assigned: bool = map.scheduler.force_assign_ticket(owner_pawn, map.scheduler.get_ticket(String(meta_v)))
 		map.last_event_msg = "Assigned job to %s." % owner_pawn.display_name if assigned else "Job already assigned to another colonist")
 	map.add_child(map.admin_dialog)
 	map.admin_dialog.title = "GPS · Teleport (Vietnam & World)"
@@ -699,3 +1061,30 @@ static func setup_colony_ui(map: Node2D) -> void:
 	map.admin_dialog.confirmed.connect(map._submit_admin)
 	map.admin_dialog.canceled.connect(func(): map.admin_request += 1)
 	map.admin_input.text_submitted.connect(func(_value: String): map._submit_admin())
+	map.add_child(map.leader_dialog)
+	map.leader_dialog.title = "New Game · Name your Leader"
+	map.leader_dialog.exclusive = true
+	map.leader_dialog.dialog_hide_on_ok = false
+	map.leader_dialog.ok_button_text = "Lead the survivors"
+	var lbox := VBoxContainer.new()
+	map.leader_dialog.add_child(lbox)
+	lbox.custom_minimum_size.x = 340
+	var llbl := Label.new()
+	llbl.text = "Enter your Leader's name:"
+	lbox.add_child(llbl)
+	map.leader_name_input.max_length = 20
+	map.leader_name_input.placeholder_text = "Leader name"
+	lbox.add_child(map.leader_name_input)
+	map.leader_continue_btn.text = "Continue Saved Game [F9]"
+	map.leader_continue_btn.visible = SaveManager.has_save_file()
+	map.leader_continue_btn.pressed.connect(func():
+		var lres: Dictionary = map.load_game()
+		if bool(lres.get("ok", false)):
+			if map.leader_dialog.visible:
+				map.leader_dialog.hide()
+			map.tactical_paused = false
+	)
+	lbox.add_child(map.leader_continue_btn)
+	map.leader_dialog.confirmed.connect(func(): confirm_leader_name(map))
+	map.leader_dialog.canceled.connect(func(): confirm_leader_name(map))
+	map.leader_name_input.text_submitted.connect(func(_v: String): confirm_leader_name(map))

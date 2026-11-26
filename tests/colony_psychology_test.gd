@@ -46,11 +46,12 @@ func _init() -> void:
 	alex.add_injury("leg_wound", "Leg Wound", "leg", 2.0, 0.65)
 	scene._step_colonist(0.1)
 	var found_friend_injured: bool = false
+	var expected_label: String = "Friend %s injured" % alex.display_name
 	for r: Dictionary in mai.mood_reasons:
-		if String(r.get("label", "")) == "Friend Alex injured" and float(r.get("delta", 0.0)) < 0.0:
+		if String(r.get("label", "")) == expected_label and float(r.get("delta", 0.0)) < 0.0:
 			found_friend_injured = true
 			break
-	_assert(found_friend_injured, "Mai's mood reasons should explain 'Friend Alex injured'")
+	_assert(found_friend_injured, "Mai's mood reasons should explain '%s'" % expected_label)
 
 	# 3. Sleeping outdoors triggers negative memory
 	mai.state = ColonistPawn.State.SLEEPING

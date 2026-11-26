@@ -41,6 +41,10 @@ func _init() -> void:
 	var sim: WorldSimulation = scene.sim
 	var origin: Vector2i = scene.pawn.get_tile_coords()
 	var patch: Vector2i = _find_clear_patch(sim, origin, Vector2i(6, 6))
+	for py in range(6):
+		for px in range(6):
+			sim.streamer.set_tile_override(sim.region_id, patch.x + px, patch.y + py, 0, ChunkData.TileType.GRASS)
+			sim.streamer.mark_tree_cleared(sim.region_id, patch.x + px, patch.y + py, 0)
 	var bed_tile: Vector2i = patch + Vector2i(4, 2)
 	var medkit_tile: Vector2i = patch + Vector2i(2, 1)
 

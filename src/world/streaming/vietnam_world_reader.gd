@@ -201,6 +201,42 @@ func _read_coast_mask_from_bin(bx: int, by: int) -> PackedByteArray:
 	return PackedByteArray()
 
 
+func spawn_in_major_city(rng: RandomNumberGenerator, decorate: bool, country_iso: String = "VNM") -> WorldPosition:
+	var preferred_names := ["ho chi minh", "ha noi", "hanoi", "da nang", "hai phong", "can tho"]
+	var major_hubs: Array[Dictionary] = []
+	var fallback_hubs: Array[Dictionary] = []
+	for hub: Dictionary in _city_hubs_m:
+		if country_iso != "" and String(hub.get("iso", "")) != country_iso:
+			continue
+		fallback_hubs.append(hub)
+		var lname := String(hub.get("name", "")).to_lower()
+		for p_kw: String in preferred_names:
+			if lname.contains(p_kw):
+				major_hubs.append(hub)
+				break
+	var candidates := major_hubs if not major_hubs.is_empty() else fallback_hubs
+	if not candidates.is_empty():
+		var start_idx := rng.randi_range(0, candidates.size() - 1)
+		for ci in candidates.size():
+			var hub: Dictionary = candidates[(start_idx + ci) % candidates.size()]
+			var base_cx := floori(float(hub["x_m"])) >> 6
+			var base_cy := floori(float(hub["y_m"])) >> 6
+			for off: Vector2i in [Vector2i.ZERO, Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+				var cx := base_cx + off.x
+				var cy := base_cy + off.y
+				if not is_land_chunk(cx, cy):
+					continue
+				var hchunk := read_chunk(ChunkKey.new("vietnam", cx, cy, 0))
+				if decorate:
+					ProceduralHouseGenerator.decorate_chunk(hchunk)
+				for ry in range(8, 56, 2):
+					for rx in range(8, 56, 2):
+						var ht := hchunk.get_tile(rx, ry)
+						if ht in [LAND_KIND.ROAD, LAND_KIND.GRASS, LAND_KIND.BRIDGE]:
+							return WorldPosition.new("vietnam", (cx * 64 + rx) * 1000 + 500, (cy * 64 + ry) * 1000 + 500, 0)
+	return random_spawn(rng, decorate, country_iso)
+
+
 func random_spawn(rng: RandomNumberGenerator, decorate: bool, country_iso: String = "") -> WorldPosition:
 	if _playable_count <= 0:
 		return WorldPosition.new("vietnam", 1005500, 1275500, 0)

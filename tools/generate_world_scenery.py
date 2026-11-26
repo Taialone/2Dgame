@@ -1,8 +1,19 @@
 """Build isometric upper-storey tiles and broadleaf trees for the world renderer."""
 from pathlib import Path
 from random import Random
+import subprocess
 
 from PIL import Image, ImageDraw
+
+ROOT = Path(__file__).resolve().parents[1]
+SOURCE = ROOT / "tools/aseprite_sources/world_scenery_gritty.aseprite"
+if __name__ == "__main__" and SOURCE.is_file():
+    # Preserve the authored facades instead of replacing them with the old prototype.
+    subprocess.run([
+        str(ROOT / "tools/aseprite/aseprite.exe"), "--batch", str(SOURCE),
+        "--save-as", str(ROOT / "assets/pixel/tiles/world_scenery.png"),
+    ], check=True)
+    raise SystemExit(0)
 
 W, H = 64, 256
 atlas = Image.new("RGBA", (W * 6, H))

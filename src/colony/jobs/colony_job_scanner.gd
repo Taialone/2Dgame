@@ -112,6 +112,26 @@ static func designate_chop_rect(
 	return created
 
 
+static func queue_forestry_jobs(
+	sim: WorldSimulation,
+	zones: ZoneManager,
+	scheduler: ColonyJobScheduler,
+	floor_id: int = 0
+) -> int:
+	if sim == null or zones == null or scheduler == null:
+		return 0
+	var created := 0
+	for tile: Vector2i in zones.get_tiles_of_type(ZoneManager.ZoneType.FORESTRY, floor_id):
+		if not has_tree_at(sim, tile, floor_id):
+			continue
+		if not scheduler.get_tickets_at_tile(tile).is_empty():
+			continue
+		var pos := WorldPosition.from_meters(sim.region_id, float(tile.x) + 0.5, float(tile.y) + 0.5, floor_id)
+		scheduler.create_ticket(JobTicket.JobType.CHOP_TREE, pos, 2.0, {"tile": tile, "floor_id": floor_id})
+		created += 1
+	return created
+
+
 static func designate_deconstruct_rect(
 	sim: WorldSimulation,
 	blueprints: BlueprintManager,
@@ -365,7 +385,7 @@ static func queue_medical_jobs(
 						JobTicket.JobType.CARRY_TO_BED,
 						p.pos.duplicate_pos(),
 						3.2,
-						{"patient_id": p.pawn_id, "bed_tile": best_bed, "tile": p_tile, "floor_id": floor_id}
+						{"patient_id": p.pawn_id, "bed_tile": best_bed, "tile": p_tile, "floor_id": floor_id, "leader": p.is_leader}
 					)
 					t_carry.destination_tile = best_bed
 					created += 1
@@ -375,7 +395,7 @@ static func queue_medical_jobs(
 				JobTicket.JobType.TEND_PATIENT,
 				p.pos.duplicate_pos(),
 				3.0,
-				{"patient_id": p.pawn_id, "tile": p_tile, "floor_id": floor_id}
+				{"patient_id": p.pawn_id, "tile": p_tile, "floor_id": floor_id, "leader": p.is_leader}
 			)
 			t_tend.work_left_sec = 2.0
 			created += 1
@@ -385,7 +405,8 @@ static func queue_medical_jobs(
 static func queue_power_and_research_jobs(
 	sim: WorldSimulation,
 	power_mgr: PowerResearchManager,
-	scheduler: ColonyJobScheduler
+	scheduler: ColonyJobScheduler,
+	colonists: Array = []
 ) -> int:
 	if sim == null or power_mgr == null or scheduler == null:
 		return 0
@@ -417,8 +438,70 @@ static func queue_power_and_research_jobs(
 			wb_floor = floor_id
 
 	if not has_active_research and wb_tile.x != 2147483647 and power_mgr.active_research_id != "" and not power_mgr.is_tech_unlocked(power_mgr.active_research_id):
-		var wpos: WorldPosition = WorldPosition.from_meters(sim.region_id, float(wb_tile.x) + 0.5, float(wb_tile.y) + 0.5, wb_floor)
-		var res_t: JobTicket = scheduler.create_ticket(JobTicket.JobType.RESEARCH, wpos, 0.9, {"tile": wb_tile, "floor_id": wb_floor})
-		res_t.work_left_sec = 5.0
-		created += 1
+		if colonists.is_empty() or bool(power_mgr.can_research_tech(power_mgr.active_research_id, colonists).get("ok", true)):
+			var wpos: WorldPosition = WorldPosition.from_meters(sim.region_id, float(wb_tile.x) + 0.5, float(wb_tile.y) + 0.5, wb_floor)
+			var res_t: JobTicket = scheduler.create_ticket(JobTicket.JobType.RESEARCH, wpos, 0.9, {"tile": wb_tile, "floor_id": wb_floor})
+			res_t.work_left_sec = 5.0
+			created += 1
 	return created
+
+
+static func designate_salvage_vehicle(
+	sim: WorldSimulation,
+	scheduler: ColonyJobScheduler,
+	veh: Dictionary,
+	floor_id: int = 0
+) -> JobTicket:
+	if sim == null or scheduler == null or veh.is_empty():
+		return null
+	var vid: String = String(veh.get("vehicle_id", ""))
+	if vid == "" or bool(sim.streamer.get_entity_delta("veh:" + vid).get("salvaged", false)):
+		return null
+	for t: JobTicket in scheduler.tickets:
+		if t.job_type == JobTicket.JobType.SALVAGE_VEHICLE and String(t.payload.get("vehicle_id", "")) == vid and t.status != JobTicket.Status.COMPLETED and t.status != JobTicket.Status.CANCELLED:
+			return t
+	var vtile: Vector2i = veh.get("tile", Vector2i.ZERO) as Vector2i
+	var pos := WorldPosition.from_meters(sim.region_id, float(vtile.x) + 0.5, float(vtile.y) + 0.5, floor_id)
+	var ticket := scheduler.create_ticket(
+		JobTicket.JobType.SALVAGE_VEHICLE,
+		pos,
+		2.0,
+		{"vehicle_id": vid, "tex_id": String(veh.get("tex_id", "car_tan")), "tile": vtile, "floor_id": floor_id}
+	)
+	ticket.work_left_sec = 3.0
+	return ticket
+
+
+static func designate_scavenge_building(
+	sim: WorldSimulation,
+	scheduler: ColonyJobScheduler,
+	building_ent: Dictionary,
+	work_tile: Vector2i,
+	floor_id: int = 0
+) -> JobTicket:
+	if sim == null or scheduler == null or building_ent.is_empty():
+		return null
+	var bid: String = String(building_ent.get("entity_id", building_ent.get("id", "")))
+	if bid == "" or bool(sim.streamer.get_entity_delta("bldg:" + bid).get("looted", false)):
+		return null
+	for t: JobTicket in scheduler.tickets:
+		if t.job_type == JobTicket.JobType.SCAVENGE_BUILDING and String(t.payload.get("building_id", "")) == bid and t.status != JobTicket.Status.COMPLETED and t.status != JobTicket.Status.CANCELLED:
+			return t
+	var poi_role: String = String(building_ent.get("poi_role", (building_ent.get("meta", {}) as Dictionary).get("poi_role", "residential")))
+	if poi_role == "":
+		poi_role = "residential"
+	var pos := WorldPosition.from_meters(sim.region_id, float(work_tile.x) + 0.5, float(work_tile.y) + 0.5, floor_id)
+	var ticket := scheduler.create_ticket(
+		JobTicket.JobType.SCAVENGE_BUILDING,
+		pos,
+		1.8,
+		{
+			"building_id": bid,
+			"poi_role": poi_role,
+			"name": String(building_ent.get("name", "")),
+			"tile": work_tile,
+			"floor_id": floor_id,
+		}
+	)
+	ticket.work_left_sec = 3.2
+	return ticket

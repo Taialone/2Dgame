@@ -2,69 +2,69 @@
   "cell_w": 64,
   "cell_h": 80,
   "tiles": {
-    "blueprint_frame": [
-      0,
-      0
-    ],
-    "wood_wall": [
-      1,
-      0
-    ],
-    "metal_wall": [
-      2,
-      0
-    ],
-    "wood_door_closed": [
-      3,
-      0
-    ],
-    "wood_door_open": [
-      4,
-      0
-    ],
-    "wood_floor": [
-      5,
-      0
-    ],
-    "sandbag": [
-      6,
-      0
-    ],
-    "bed": [
-      7,
-      0
-    ],
-    "workbench": [
-      0,
-      1
-    ],
-    "storage_crate": [
-      1,
-      1
-    ],
-    "crop_0": [
-      2,
-      1
-    ],
-    "crop_1": [
-      3,
-      1
-    ],
-    "crop_2": [
-      4,
-      1
-    ],
-    "item_wood": [
-      5,
-      1
-    ],
-    "item_scrap": [
-      6,
-      1
-    ],
-    "item_food": [
-      7,
-      1
-    ]
+	"blueprint_frame": [
+	  0,
+	  0
+	],
+	"wood_wall": [
+	  1,
+	  0
+	],
+	"metal_wall": [
+	  2,
+	  0
+	],
+	"wood_door_closed": [
+	  3,
+	  0
+	],
+	"wood_door_open": [
+	  4,
+	  0
+	],
+	"wood_floor": [
+	  5,
+	  0
+	],
+	"sandbag": [
+	  6,
+	  0
+	],
+	"bed": [
+	  7,
+	  0
+	],
+	"workbench": [
+	  0,
+	  1
+	],
+	"storage_crate": [
+	  1,
+	  1
+	],
+	"crop_0": [
+	  2,
+	  1
+	],
+	"crop_1": [
+	  3,
+	  1
+	],
+	"crop_2": [
+	  4,
+	  1
+	],
+	"item_wood": [
+	  5,
+	  1
+	],
+	"item_scrap": [
+	  6,
+	  1
+	],
+	"item_food": [
+	  7,
+	  1
+	]
   }
 }

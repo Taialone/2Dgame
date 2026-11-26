@@ -3,7 +3,8 @@ extends RefCounted
 ## Handles actor & vehicle sprite preloading, procedural sedan/motorbike sprite
 ## generation, isometric Y-sorted actor/vehicle drawing, and road vehicle spawning.
 
-const ACTOR_SCALE := 0.56
+const VEHICLES_ENABLED: bool = false
+const ACTOR_SCALE := 0.64
 const CAR_SCALE := 1.48
 const MOTO_SCALE := 1.48
 const GRAVE_SCALE := 0.72
@@ -317,11 +318,26 @@ static func draw_iso_colonist(map: Node2D, c_pawn: ColonistPawn) -> void:
 		map.draw_string(map.font, p_screen + Vector2(-28.0, 14.0 * map.zoom_level), "? %s [Wants to Join]" % c_pawn.display_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("ffdd66"))
 	elif map.colonists.size() > 1 or c_pawn.is_selected:
 		map.draw_string(map.font, p_screen + Vector2(-18.0, 14.0 * map.zoom_level), c_pawn.display_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("f5d27a") if c_pawn.is_selected else Color("e0dfca"))
+	var head_y := p_screen.y - 54.0 * float(map.zoom_level)
+	if c_pawn.status_hint != "":
+		var pill_w := maxf(64.0, float(c_pawn.status_hint.length() + 4) * 6.0)
+		var pr := Rect2(p_screen.x - pill_w * 0.5, head_y - 13.0, pill_w, 15.0)
+		map.draw_rect(pr, Color(0.28, 0.06, 0.06, 0.90))
+		map.draw_rect(pr, Color("e05a47"), false, 1.0)
+		map.draw_string(map.font, pr.position + Vector2(5.0, 11.0), "! " + c_pawn.status_hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color("ffd34d"))
+	elif c_pawn.state == ColonistPawn.State.WORKING:
+		map.draw_string(map.font, Vector2(p_screen.x - 16.0, head_y), "[WORK]", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color("8bd48b"))
+	elif c_pawn.state == ColonistPawn.State.SLEEPING:
+		map.draw_string(map.font, Vector2(p_screen.x - 14.0, head_y), "[ZZZ]", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color("63e0e8"))
+	elif c_pawn.state == ColonistPawn.State.FIGHTING:
+		map.draw_string(map.font, Vector2(p_screen.x - 18.0, head_y), "[FIGHT]", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color("e05a47"))
+	elif not c_pawn.inventory.is_empty():
+		map.draw_string(map.font, Vector2(p_screen.x - 14.0, head_y), "[BAG]", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color("d8a962"))
 
 
 static func collect_visible_vehicles(map: Node2D, vis_bounds: Rect2i) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
-	if map.vehicle_textures.is_empty() or map.sim == null or map.sim.streamer == null:
+	if not VEHICLES_ENABLED or map.vehicle_textures.is_empty() or map.sim == null or map.sim.streamer == null:
 		return result
 	if vis_bounds.size.x * vis_bounds.size.y > 40000:
 		return result
@@ -332,7 +348,7 @@ static func collect_visible_vehicles(map: Node2D, vis_bounds: Rect2i) -> Array[D
 	var parked: Dictionary = map.parked_vehicles if ("parked_vehicles" in map) else {}
 	for pvid_var: Variant in parked.keys():
 		var pvid := String(pvid_var)
-		if claimed.has(pvid):
+		if claimed.has(pvid) or bool(streamer.get_entity_delta("veh:" + pvid).get("salvaged", false)):
 			continue
 		var pv := parked[pvid] as Dictionary
 		var ptile := pv.get("tile", Vector2i.ZERO) as Vector2i
@@ -392,7 +408,8 @@ static func collect_visible_vehicles(map: Node2D, vis_bounds: Rect2i) -> Array[D
 				var vtile := veh["tile"] as Vector2i
 				if not vis_bounds.has_point(vtile):
 					continue
-				if claimed.has(String(veh["vehicle_id"])):
+				var vid := String(veh["vehicle_id"])
+				if claimed.has(vid) or bool(streamer.get_entity_delta("veh:" + vid).get("salvaged", false)):
 					continue
 				result.append(veh)
 	return result

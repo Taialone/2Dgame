@@ -1,0 +1,188 @@
+{
+  "tool": "@pebbly/aseprite-ai-artist",
+  "version": "0.8.3",
+  "actorFiles": [
+    "player_v0_front_idle.png",
+    "player_front_idle.png",
+    "player_v0_front_walk_0.png",
+    "player_front_walk_0.png",
+    "player_v0_front_walk_1.png",
+    "player_front_walk_1.png",
+    "player_v0_back_idle.png",
+    "player_back_idle.png",
+    "player_v0_back_walk_0.png",
+    "player_back_walk_0.png",
+    "player_v0_back_walk_1.png",
+    "player_back_walk_1.png",
+    "player_v0_side_idle.png",
+    "player_side_idle.png",
+    "player_v0_side_walk_0.png",
+    "player_side_walk_0.png",
+    "player_v0_side_walk_1.png",
+    "player_side_walk_1.png",
+    "player_v1_front_idle.png",
+    "player_v1_front_walk_0.png",
+    "player_v1_front_walk_1.png",
+    "player_v1_back_idle.png",
+    "player_v1_back_walk_0.png",
+    "player_v1_back_walk_1.png",
+    "player_v1_side_idle.png",
+    "player_v1_side_walk_0.png",
+    "player_v1_side_walk_1.png",
+    "player_v2_front_idle.png",
+    "player_v2_front_walk_0.png",
+    "player_v2_front_walk_1.png",
+    "player_v2_back_idle.png",
+    "player_v2_back_walk_0.png",
+    "player_v2_back_walk_1.png",
+    "player_v2_side_idle.png",
+    "player_v2_side_walk_0.png",
+    "player_v2_side_walk_1.png",
+    "player_v3_front_idle.png",
+    "player_v3_front_walk_0.png",
+    "player_v3_front_walk_1.png",
+    "player_v3_back_idle.png",
+    "player_v3_back_walk_0.png",
+    "player_v3_back_walk_1.png",
+    "player_v3_side_idle.png",
+    "player_v3_side_walk_0.png",
+    "player_v3_side_walk_1.png",
+    "player_v4_front_idle.png",
+    "player_v4_front_walk_0.png",
+    "player_v4_front_walk_1.png",
+    "player_v4_back_idle.png",
+    "player_v4_back_walk_0.png",
+    "player_v4_back_walk_1.png",
+    "player_v4_side_idle.png",
+    "player_v4_side_walk_0.png",
+    "player_v4_side_walk_1.png",
+    "player_v5_front_idle.png",
+    "player_v5_front_walk_0.png",
+    "player_v5_front_walk_1.png",
+    "player_v5_back_idle.png",
+    "player_v5_back_walk_0.png",
+    "player_v5_back_walk_1.png",
+    "player_v5_side_idle.png",
+    "player_v5_side_walk_0.png",
+    "player_v5_side_walk_1.png",
+    "zombie_0_front_0.png",
+    "zombie_0_front_1.png",
+    "zombie_0_back_0.png",
+    "zombie_0_back_1.png",
+    "zombie_0_side_0.png",
+    "zombie_0_side_1.png",
+    "zombie_1_front_0.png",
+    "zombie_1_front_1.png",
+    "zombie_1_back_0.png",
+    "zombie_1_back_1.png",
+    "zombie_1_side_0.png",
+    "zombie_1_side_1.png",
+    "zombie_2_front_0.png",
+    "zombie_2_front_1.png",
+    "zombie_2_back_0.png",
+    "zombie_2_back_1.png",
+    "zombie_2_side_0.png",
+    "zombie_2_side_1.png"
+  ],
+  "reports": [
+    {
+      "name": "survivors_pixel_v0",
+      "sprite": "survivors_pixel_v0.aseprite",
+      "findings": [
+        {
+          "check": "animation",
+          "message": "Every frame has the same duration. Uniform timing reads mechanical; hold contact poses longer than pass poses.",
+          "severity": "note"
+        }
+      ]
+    },
+    {
+      "name": "survivors_pixel_v1",
+      "sprite": "survivors_pixel_v1.aseprite",
+      "findings": [
+        {
+          "check": "animation",
+          "message": "Every frame has the same duration. Uniform timing reads mechanical; hold contact poses longer than pass poses.",
+          "severity": "note"
+        }
+      ]
+    },
+    {
+      "name": "survivors_pixel_v2",
+      "sprite": "survivors_pixel_v2.aseprite",
+      "findings": [
+        {
+          "check": "animation",
+          "message": "Every frame has the same duration. Uniform timing reads mechanical; hold contact poses longer than pass poses.",
+          "severity": "note"
+        }
+      ]
+    },
+    {
+      "name": "survivors_pixel_v3",
+      "sprite": "survivors_pixel_v3.aseprite",
+      "findings": [
+        {
+          "check": "animation",
+          "message": "Every frame has the same duration. Uniform timing reads mechanical; hold contact poses longer than pass poses.",
+          "severity": "note"
+        }
+      ]
+    },
+    {
+      "name": "survivors_pixel_v4",
+      "sprite": "survivors_pixel_v4.aseprite",
+      "findings": [
+        {
+          "check": "animation",
+          "message": "Every frame has the same duration. Uniform timing reads mechanical; hold contact poses longer than pass poses.",
+          "severity": "note"
+        }
+      ]
+    },
+    {
+      "name": "survivors_pixel_v5",
+      "sprite": "survivors_pixel_v5.aseprite",
+      "findings": [
+        {
+          "check": "animation",
+          "message": "Every frame has the same duration. Uniform timing reads mechanical; hold contact poses longer than pass poses.",
+          "severity": "note"
+        }
+      ]
+    },
+    {
+      "name": "zombies_pixel_v0",
+      "sprite": "zombies_pixel_v0.aseprite",
+      "findings": [
+        {
+          "check": "animation",
+          "message": "Every frame has the same duration. Uniform timing reads mechanical; hold contact poses longer than pass poses.",
+          "severity": "note"
+        }
+      ]
+    },
+    {
+      "name": "zombies_pixel_v1",
+      "sprite": "zombies_pixel_v1.aseprite",
+      "findings": [
+        {
+          "check": "animation",
+          "message": "Every frame has the same duration. Uniform timing reads mechanical; hold contact poses longer than pass poses.",
+          "severity": "note"
+        }
+      ]
+    },
+    {
+      "name": "zombies_pixel_v2",
+      "sprite": "zombies_pixel_v2.aseprite",
+      "findings": [
+        {
+          "check": "animation",
+          "message": "Every frame has the same duration. Uniform timing reads mechanical; hold contact poses longer than pass poses.",
+          "severity": "note"
+        }
+      ]
+    }
+  ]
+}

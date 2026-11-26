@@ -68,14 +68,47 @@ static func decorate_chunk(chunk: ChunkData) -> void:
 			if (h % 100) >= lot_chance or not _is_lot_all_grass(chunk, ox, oy):
 				continue
 
-			var w := 9 + (h % 4)         # 9..12 tiles wide
-			var h_len := 8 + ((h >> 3) % 3) # 8..10 tiles tall
+			var arch_roll := (h >> 12) % 100
+			var arch := "cottage_vn"
+			var role := "residential"
+			var w := 6 + (h % 3)         # 6..8m
+			var h_len := 6 + ((h >> 3) % 2) # 6..7m
+			var levels := 1
+			if arch_roll < 40:
+				arch = "cottage_vn"
+				role = "residential"
+				levels = 1
+			elif arch_roll < 65:
+				arch = "townhouse_vn"
+				role = "residential"
+				w = 5 + (h % 2)             # 5..6m
+				h_len = 7 + ((h >> 3) % 3)  # 7..9m
+				levels = 2
+			elif arch_roll < 79:
+				arch = "minimart_vn"
+				role = "market"
+				w = 7 + (h % 3)             # 7..9m
+				h_len = 6 + ((h >> 3) % 2)  # 6..7m
+				levels = 1
+			elif arch_roll < 89:
+				arch = "clinic_vn"
+				role = "medical"
+				w = 7 + (h % 2)             # 7..8m
+				h_len = 6 + ((h >> 3) % 2)  # 6..7m
+				levels = 1 if (h & 1) == 0 else 2
+			else:
+				arch = "workshop_vn"
+				role = "industrial"
+				w = 8 + (h % 2)             # 8..9m
+				h_len = 7 + ((h >> 3) % 2)  # 7..8m
+				levels = 1
 			var lx0 := ox + 2 + ((h >> 5) % maxi(1, LOT_SIZE - 4 - w))
 			var ly0 := oy + 2 + ((h >> 8) % maxi(1, LOT_SIZE - 4 - h_len))
-			_stamp_house(chunk, base_tx, base_ty, lx0, ly0, w, h_len, h, "auto_house_%d_%d_%d_%d" % [cx, cy, sx, sy])
+			_stamp_house(chunk, base_tx, base_ty, lx0, ly0, w, h_len, h, "auto_house_%d_%d_%d_%d" % [cx, cy, sx, sy], -1, levels, false, arch, role)
 
-	# 3. Scatter safe interior crates inside large OSM buildings that have open floor.
+	# 3. Scatter safe interior crates & Project Zomboid-style furniture inside large OSM buildings.
 	_scatter_osm_building_crates(chunk, base_tx, base_ty)
+	_furnish_osm_buildings(chunk, base_tx, base_ty)
 
 	# 4. Fill unmapped Vietnamese roadside shophouses along OSM streets without blocking roads.
 	if chunk.source_id.begins_with("vn:osm:"):
@@ -103,7 +136,9 @@ static func _stamp_house(
 	house_id: String,
 	door_side: int = -1,
 	levels: int = 1,
-	sparse_survivor: bool = false
+	sparse_survivor: bool = false,
+	archetype: String = "cottage_vn",
+	poi_role: String = "residential"
 ) -> void:
 	for dy in h_len:
 		for dx in w:
@@ -162,11 +197,17 @@ static func _stamp_house(
 		"entity_id": house_id,
 		"kind": "building",
 		"role": "building",
+		"poi_role": poi_role,
 		"bounds": Rect2i(base_tx + lx0, base_ty + ly0, w, h_len),
+		"meta": {
+			"levels": clampi(levels, 1, 3),
+			"inferred_levels": false,
+			"archetype": archetype,
+			"poi_role": poi_role,
+		},
 	}
-	if levels > 1:
-		b_ent["meta"] = {"levels": clampi(levels, 1, 5), "inferred_levels": false}
 	chunk.add_entity(b_ent)
+	_furnish_building_interior(chunk, base_tx, base_ty, Rect2i(lx0, ly0, w, h_len), archetype, house_seed, house_id, true)
 
 	# Deterministic trapped Survivor Encounter inside procedural houses.
 	var surv_mod := 15 if sparse_survivor else 5
@@ -202,8 +243,8 @@ static func _populate_vietnam_roadside_houses(chunk: ChunkData, base_tx: int, ba
 			var h := _hash4(cx, cy, lx0, ly0)
 			if (h % 10) >= 8:
 				continue
-			var w := 5 + (h % 4)         # 5..8m
-			var h_len := 6 + ((h >> 3) % 4) # 6..9m
+			var w := 4 + (h % 3)         # 4..6m
+			var h_len := 5 + ((h >> 3) % 3) # 5..7m
 			if lx0 + w >= ChunkData.SIZE - 1 or ly0 + h_len >= ChunkData.SIZE - 1:
 				continue
 			if not _is_area_grass(chunk, lx0 - 1, ly0 - 1, w + 2, h_len + 2):
@@ -211,9 +252,11 @@ static func _populate_vietnam_roadside_houses(chunk: ChunkData, base_tx: int, ba
 			var road_side := _find_adjacent_road_side(chunk, lx0, ly0, w, h_len)
 			if road_side < 0:
 				continue
-			var levels := 1 + ((h >> 6) % 4) # 1..4 stories
+			var levels := 1 + ((h >> 6) & 1) # 1..2 stories
+			var r_arch := "townhouse_vn" if levels >= 2 else ("minimart_vn" if (h % 5) == 0 else "cottage_vn")
+			var r_role := "market" if r_arch == "minimart_vn" else "residential"
 			var hid := "vn_rowhouse_%d_%d_%d_%d" % [cx, cy, lx0, ly0]
-			_stamp_house(chunk, base_tx, base_ty, lx0, ly0, w, h_len, h, hid, road_side, levels, true)
+			_stamp_house(chunk, base_tx, base_ty, lx0, ly0, w, h_len, h, hid, road_side, levels, true, r_arch, r_role)
 
 
 static func _find_adjacent_road_side(chunk: ChunkData, lx0: int, ly0: int, w: int, h_len: int) -> int:
@@ -406,3 +449,132 @@ static func _is_area_grass(chunk: ChunkData, lx0: int, ly0: int, w: int, h_len: 
 			if chunk.get_tile(lx, ly) != ChunkData.TileType.GRASS:
 				return false
 	return true
+
+
+static func _tile_near_door(chunk: ChunkData, lx: int, ly: int) -> bool:
+	for dy in range(-1, 2):
+		for dx in range(-1, 2):
+			var t := chunk.get_tile(lx + dx, ly + dy)
+			if t == ChunkData.TileType.DOOR_CLOSED or t == ChunkData.TileType.DOOR_OPEN:
+				return true
+	return false
+
+
+static func _furnish_loot_for_prop(prop_id: String) -> Array[String]:
+	match prop_id:
+		"fridge":
+			return ["food", "Water Bottle"]
+		"stove":
+			return ["Canned Soup", "food"]
+		"med_cabinet":
+			return ["medkit", "Bandage"]
+		"workbench":
+			return ["scrap", "components"]
+		"shelf":
+			return ["food", "scrap"]
+		"counter":
+			return ["food", "cloth"]
+		"bed":
+			return ["cloth", "Bandage"]
+		_:
+			return ["wood", "food"]
+
+
+static func _furnish_building_interior(
+	chunk: ChunkData,
+	base_tx: int,
+	base_ty: int,
+	local_rect: Rect2i,
+	archetype: String,
+	seed_val: int,
+	house_id: String,
+	allow_partition: bool = false
+) -> void:
+	var lx0 := local_rect.position.x
+	var ly0 := local_rect.position.y
+	var w := local_rect.size.x
+	var h_len := local_rect.size.y
+	if w < 4 or h_len < 4:
+		return
+
+	# Optional interior partition wall with a doorway on medium/large houses
+	if allow_partition and w >= 7 and h_len >= 6 and (seed_val & 1) == 0:
+		var split_y := ly0 + (h_len >> 1)
+		if chunk.get_tile(lx0, split_y) == ChunkData.TileType.WALL and chunk.get_tile(lx0 + w - 1, split_y) == ChunkData.TileType.WALL:
+			var door_x := lx0 + (w >> 1)
+			var safe_row := true
+			for px in range(lx0 + 1, lx0 + w - 1):
+				if chunk.get_tile(px, split_y) != ChunkData.TileType.FLOOR or _tile_near_door(chunk, px, split_y):
+					safe_row = false
+					break
+			if safe_row:
+				for px in range(lx0 + 1, lx0 + w - 1):
+					chunk.set_tile(px, split_y, ChunkData.TileType.DOOR_CLOSED if px == door_x else ChunkData.TileType.WALL)
+				chunk.add_entity({
+					"entity_id": "%s_int_door" % house_id,
+					"kind": "door",
+					"tile_x": base_tx + door_x,
+					"tile_y": base_ty + split_y,
+					"default_open": false,
+				})
+
+	var prop_list: Array[String] = ["table", "bed", "fridge", "stove", "sofa"]
+	if archetype == "minimart_vn":
+		prop_list = ["counter", "shelf", "fridge", "shelf", "table"]
+	elif archetype == "supermarket_vn":
+		prop_list = ["shelf", "shelf", "fridge", "counter", "shelf", "shelf"]
+	elif archetype == "clinic_vn":
+		prop_list = ["med_cabinet", "bed", "table", "med_cabinet", "sofa"]
+	elif archetype == "workshop_vn":
+		prop_list = ["workbench", "shelf", "storage_crate", "table", "workbench"]
+
+	var used: Dictionary = {}
+	var placed := 0
+	var max_props := 14 if archetype == "supermarket_vn" else 5
+	var step_x := 3 if archetype == "supermarket_vn" else 2
+	var step_y := 3 if archetype == "supermarket_vn" else 2
+	for ly in range(ly0 + 1, ly0 + h_len - 1, step_y):
+		for lx in range(lx0 + 1, lx0 + w - 1, step_x):
+			if placed >= max_props:
+				return
+			if chunk.get_tile(lx, ly) != ChunkData.TileType.FLOOR:
+				continue
+			if _tile_near_door(chunk, lx, ly) or used.has(Vector2i(lx, ly)):
+				continue
+			used[Vector2i(lx, ly)] = true
+			var pid := prop_list[placed % prop_list.size()]
+			chunk.add_entity({
+				"entity_id": "%s_prop_%d" % [house_id, placed],
+				"kind": "furniture",
+				"prop_id": pid,
+				"tile_x": base_tx + lx,
+				"tile_y": base_ty + ly,
+				"lootable": true,
+				"looted": false,
+				"items": _furnish_loot_for_prop(pid),
+			})
+			placed += 1
+
+
+static func _furnish_osm_buildings(chunk: ChunkData, base_tx: int, base_ty: int) -> void:
+	var furnished_prefixes: Dictionary = {}
+	for f_ent: Dictionary in chunk.entities:
+		if String(f_ent.get("kind", "")) == "furniture":
+			var fid := String(f_ent.get("entity_id", ""))
+			var p_idx := fid.rfind("_prop_")
+			if p_idx > 0:
+				furnished_prefixes[fid.substr(0, p_idx)] = true
+	for ent: Dictionary in chunk.entities:
+		if String(ent.get("kind", ent.get("role", ""))) != "building":
+			continue
+		var eid := String(ent.get("entity_id", ent.get("id", "")))
+		if (not eid.begins_with("osm:") and not eid.begins_with("way/")) or furnished_prefixes.has(eid):
+			continue
+		var b: Variant = ent.get("bounds")
+		if not (b is Rect2i):
+			continue
+		var br := b as Rect2i
+		var local_rect := Rect2i(br.position.x - base_tx, br.position.y - base_ty, br.size.x, br.size.y)
+		var meta: Dictionary = ent.get("meta", {}) as Dictionary
+		var arch := String(meta.get("archetype", "cottage_vn"))
+		_furnish_building_interior(chunk, base_tx, base_ty, local_rect, arch, absi(eid.hash()), eid, false)

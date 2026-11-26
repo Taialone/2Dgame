@@ -6,7 +6,10 @@ extends RefCounted
 ## - Zombie obstacle breaching (doors, player walls, structures)
 ## - Spike trap triggering and durability loss.
 
+const Equipment = preload("res://src/colony/combat/colony_equipment.gd")
+
 const ZOMBIE_RADIUS_MM := 220
+const LEADER_AURA_COOLDOWN_MULT := 0.8
 
 
 static func can_stand_at(sim: WorldSimulation, east_mm: int, north_mm: int, floor_id: int) -> bool:
@@ -19,7 +22,19 @@ static func can_stand_at(sim: WorldSimulation, east_mm: int, north_mm: int, floo
 			var t := sim.streamer.get_tile_at(sim.region_id, tx, ty, floor_id)
 			if t == -1 or ChunkData.is_blocking_tile(t):
 				return false
+			var st := sim.streamer.get_placed_structure(sim.region_id, tx, ty, floor_id)
+			if not st.is_empty() and (bool(st.get("blocks_movement", false)) or bool(st.get("blocks_zombies", false))):
+				return false
 	return true
+
+
+static func get_watchtower_at(sim: WorldSimulation, tile: Vector2i, floor_id: int) -> Dictionary:
+	if sim == null or sim.streamer == null:
+		return {}
+	var st := sim.streamer.get_placed_structure(sim.region_id, tile.x, tile.y, floor_id)
+	if String(st.get("id", "")) == "watchtower" and int(st.get("hp", 0)) > 0:
+		return st
+	return {}
 
 
 static func has_sandbag_cover(sim: WorldSimulation, tile: Vector2i, floor_id: int) -> bool:
@@ -56,8 +71,20 @@ static func colonist_attack_nearest(
 	if sim == null or pawn == null or pawn.downed or pawn.on_expedition or pawn.attack_cooldown_sec > 0.0:
 		return {"hit": false}
 
+	var wid := String(pawn.equipment.get("weapon", ""))
+	var wspec := Equipment.get_weapon(wid)
+	var wkind := String(wspec.get("kind", "unarmed"))
+	var on_tower := not get_watchtower_at(sim, pawn.get_tile_coords(), pawn.pos.floor_id).is_empty()
+	var eff_range := max_range_m
+	if wid != "":
+		eff_range = float(wspec.get("range_m", 7.5))
+		if max_range_m < eff_range and wkind != "melee" and not pawn.is_drafted:
+			eff_range = max_range_m
+	if on_tower and wkind != "melee" and (pawn.is_drafted or wkind == "ranged"):
+		eff_range += 5.0
+
 	var best_idx := -1
-	var best_dist := max_range_m + 0.01
+	var best_dist := eff_range + 0.01
 	var target_zid := String(target_zombie.get("id", "")) if not target_zombie.is_empty() else ""
 
 	for i in zombies.size():
@@ -66,7 +93,7 @@ static func colonist_attack_nearest(
 		if cand_zpos.floor_id != pawn.pos.floor_id:
 			continue
 		var d := pawn.pos.distance_meters_to(cand_zpos)
-		if d > max_range_m:
+		if d > eff_range:
 			continue
 		if target_zid != "" and String(cand_z["id"]) == target_zid:
 			best_idx = i
@@ -84,23 +111,61 @@ static func colonist_attack_nearest(
 	if best_dist > 1.8 and not has_line_of_sight(sim, pawn.pos, zpos):
 		return {"hit": false}
 
-	var is_melee := best_dist <= 1.8
+	var is_melee := (best_dist <= 1.8) if wid == "" else (wkind == "melee")
+	var dmg := 1
+	var base_cd := 0.65 if is_melee else 0.85
+	var kb_mm := 900 if is_melee else 0
+	var noise_m := 0.0
+
+	if not is_melee and bool(wspec.get("uses_ammo", false)):
+		var ammo_req := int(wspec.get("ammo_per_shot", 1))
+		var used_ammo := false
+		if pawn.ammo_count >= ammo_req:
+			pawn.ammo_count -= ammo_req
+			used_ammo = true
+		elif sim.is_pos_near_stockpile(pawn.pos, 24.0) and int(sim.get_colony_resource_ledger().get("stockpile", {}).get("ammo", 0)) >= ammo_req:
+			if sim.consume_colony_item("ammo", ammo_req) >= ammo_req:
+				used_ammo = true
+		if not used_ammo:
+			if best_dist <= 1.8:
+				is_melee = true
+				dmg = 1 + (1 if int(pawn.skills.get("melee", 5)) >= 8 else 0)
+				base_cd = 0.65
+				kb_mm = 900
+				noise_m = 0.0
+			else:
+				return {"hit": false, "out_of_ammo": true}
+		else:
+			dmg = int(wspec.get("damage", 3)) + (1 if int(pawn.skills.get("shooting", 5)) >= 8 else 0)
+			base_cd = float(wspec.get("cooldown", 0.75))
+			kb_mm = int(wspec.get("knockback_mm", 0))
+			noise_m = float(wspec.get("noise_m", 0.0))
+	else:
+		var base_dmg := 1 if wid == "" else int(wspec.get("damage", 1))
+		dmg = base_dmg + (1 if int(pawn.skills.get("melee" if is_melee else "shooting", 5)) >= 8 else 0)
+		if wid != "":
+			base_cd = float(wspec.get("cooldown", 0.65))
+			kb_mm = int(wspec.get("knockback_mm", 0))
+			noise_m = float(wspec.get("noise_m", 0.0))
+
 	var dx := float(zpos.east_mm - pawn.pos.east_mm)
 	var dy := float(zpos.north_mm - pawn.pos.north_mm)
 	if dx != 0.0 or dy != 0.0:
 		pawn.facing = Vector2(dx, dy).normalized()
-	pawn.attack_cooldown_sec = 0.65 if is_melee else 0.85
+	pawn.attack_cooldown_sec = base_cd * (LEADER_AURA_COOLDOWN_MULT if pawn.in_command_aura else 1.0)
 
-	var dmg := 1 + (1 if int(pawn.skills.get("shooting" if not is_melee else "melee", 5)) >= 8 else 0)
 	z["hp"] = int(z["hp"]) - dmg
 	z["state"] = "chase"
-	if is_melee and best_dist > 0.05:
-		var push_e := roundi(pawn.facing.x * 900.0)
-		var push_n := roundi(pawn.facing.y * 900.0)
-		if can_stand_at(sim, zpos.east_mm + push_e, zpos.north_mm, zpos.floor_id):
-			zpos.east_mm += push_e
-		if can_stand_at(sim, zpos.east_mm, zpos.north_mm + push_n, zpos.floor_id):
-			zpos.north_mm += push_n
+	if kb_mm > 0 and best_dist > 0.05:
+		var steps := 2 if kb_mm > 1000 else 1
+		var seg_kb := float(kb_mm) / float(steps)
+		for _ks in steps:
+			var push_e := roundi(pawn.facing.x * seg_kb)
+			var push_n := roundi(pawn.facing.y * seg_kb)
+			if can_stand_at(sim, zpos.east_mm + push_e, zpos.north_mm, zpos.floor_id):
+				zpos.east_mm += push_e
+			if can_stand_at(sim, zpos.east_mm, zpos.north_mm + push_n, zpos.floor_id):
+				zpos.north_mm += push_n
 
 	var defeated := int(z["hp"]) <= 0
 	var to_pos := zpos.duplicate_pos()
@@ -111,6 +176,8 @@ static func colonist_attack_nearest(
 		"hit": true,
 		"defeated": defeated,
 		"melee": is_melee,
+		"noise_m": noise_m,
+		"out_of_ammo": false,
 		"from": pawn.pos.duplicate_pos(),
 		"to": to_pos,
 	}
@@ -134,7 +201,7 @@ static func try_breach_obstacle(
 	var local_idx := ((tile.y & 63) << 6) | (tile.x & 63)
 	if tt == ChunkData.TileType.WALL and (sim.streamer.tile_overrides.get(cid, {}) as Dictionary).has(local_idx):
 		is_wall_override = true
-	var is_blocking_struct := not st.is_empty() and bool(st.get("blocks_movement", false))
+	var is_blocking_struct := not st.is_empty() and (bool(st.get("blocks_movement", false)) or bool(st.get("blocks_zombies", false)))
 	if not is_door and not is_wall_override and not is_blocking_struct:
 		return {"hit": false}
 

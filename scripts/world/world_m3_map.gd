@@ -10,10 +10,16 @@ const VietnamReader = preload("res://src/world/streaming/vietnam_world_reader.gd
 const IsoRenderer = preload("res://src/world/render/world_iso_renderer.gd")
 const VehicleRenderer = preload("res://src/world/render/world_vehicle_renderer.gd")
 const InputController = preload("res://src/colony/ui/colony_input_controller.gd")
+const SaveManager = preload("res://src/colony/save/colony_save_manager.gd")
+const ColonyMinimap = preload("res://src/colony/ui/colony_minimap.gd")
 const SpawnFinder = preload("res://src/world/streaming/world_spawn_finder.gd")
 const ColonistStepper = preload("res://src/colony/pawn/colonist_sim_stepper.gd")
 const Navigation = preload("res://src/colony/pawn/colony_navigation.gd")
 const Coordinates = preload("res://src/world/core/uit_coordinates.gd")
+const Leadership = preload("res://src/colony/pawn/colony_leadership.gd")
+const Tactics = preload("res://src/colony/combat/colony_tactics.gd")
+const Exploration = preload("res://src/colony/director/colony_exploration.gd")
+const ProgressionScript = preload("res://src/colony/director/colony_progression.gd")
 
 var initial_position: WorldPosition # Optional deterministic start for UIT tests and captures.
 
@@ -29,13 +35,29 @@ const GROUND_RECTS := IsoRenderer.GROUND_RECTS
 const OBJ_RECTS := IsoRenderer.OBJ_RECTS
 const COLONY_RECTS := IsoRenderer.COLONY_RECTS
 const STRATEGIC_ZOOM_THRESHOLD := 0.35
-const MIN_NATIONAL_ZOOM := 0.0000015
-const MIN_LOCAL_ZOOM := 0.35
+const MIN_NATIONAL_ZOOM := 0.50
+const MIN_LOCAL_ZOOM := 0.50
 const MAX_ZOOM := 2.5
 const EDGE_SCROLL_MARGIN_PX := 16.0
+const EXPLORE_CELLS_PER_SURVIVOR_OFFER := 24
 
 var pawn: ColonistPawn
 var colonists: Array[ColonistPawn] = []
+var prisoners: Array[ColonistPawn] = []
+var control_groups: Dictionary = {}
+var last_group_tap_slot: int = 0
+var last_group_tap_ms: int = 0
+var active_formation: int = Tactics.Formation.LINE
+var tactical_cursor_order: String = ""
+var leader_name: String = "Leader"
+var commander_mode: bool = false
+var direct_control_pawn_id: String = ""
+var leader_dialog := AcceptDialog.new()
+var leader_name_input := LineEdit.new()
+var leader_continue_btn := Button.new()
+var _autosave_accum: float = 0.0
+var autosave_enabled: bool = true
+var last_renown_day: int = 1
 var camera_focus_world_pos: WorldPosition
 var camera_rotation: int = 0
 var mouse_in_window: bool = true
@@ -50,6 +72,11 @@ var scheduler := ColonyJobScheduler.new()
 var room_detector := EnclosedRoomDetector.new()
 var storyteller := ApocalypseStoryteller.new()
 var colony_hud := ColonyHud.new()
+var minimap := ColonyMinimap.new()
+var exploration := Exploration.new()
+var progression := ProgressionScript.new()
+var _fog_refresh_accum: float = 0.0
+var _explored_for_survivor_accum: int = 0
 var active_indoor_buildings: Array[Dictionary] = []
 var tactical_paused := false
 var colony_alert_active := false
@@ -62,6 +89,7 @@ var mouse_screen_pos := Vector2(-1000, -1000)
 var placement := ""
 var attack_target: Dictionary = {}
 var combat_tracers: Array[Dictionary] = []
+var noise_ripples: Array[Dictionary] = []
 var raid_alert_timer: float = 0.0
 var work_menu := PopupMenu.new()
 var admin_dialog := AcceptDialog.new()
@@ -70,6 +98,9 @@ var admin_pawn := CheckBox.new()
 var admin_feedback := Label.new()
 var admin_request := 0
 var ground_layer := Node2D.new()
+var world_obj_layer := Node2D.new()
+var chunk_render_cache: Dictionary = {} # cid -> {ground_rid, obj_rid, rot, rev, occluders, roofs}
+var chunk_cache_rev: int = 0
 var terrain_cache_key: Array = []
 var cached_camera_local := Vector2.ZERO
 var obj_pos := PackedVector2Array()
@@ -77,6 +108,11 @@ var obj_col_idx := PackedInt32Array()
 var scenery_cells: Dictionary = {} # object index -> tile and atlas column
 var obj_d := PackedInt32Array()
 var obj_colony_id: Array[String] = []
+var obj_tx := PackedInt32Array()
+var obj_ty := PackedInt32Array()
+var obj_mask := PackedInt32Array()
+var cached_overview_mode: bool = false
+var template_rotation: int = 0
 var roof_pos := PackedVector2Array()
 var roof_tx := PackedInt32Array()
 var roof_ty := PackedInt32Array()
@@ -118,8 +154,10 @@ var font: Font = ThemeDB.fallback_font
 
 
 func _ready() -> void:
-	ground_layer.z_index = -1
+	ground_layer.z_index = -2
 	add_child(ground_layer)
+	world_obj_layer.z_index = -1
+	add_child(world_obj_layer)
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	atlas_tex = load(ATLAS_PATH) as Texture2D
 	colony_atlas_tex = load(COLONY_ATLAS_PATH) as Texture2D
@@ -130,6 +168,8 @@ func _ready() -> void:
 
 	InputController.setup_colony_ui(self)
 	_load_world_mode(true)
+	if get_tree().current_scene == self:
+		InputController.open_leader_dialog(self)
 
 
 func _notification(what: int) -> void:
@@ -145,8 +185,19 @@ func _notification(what: int) -> void:
 
 
 func _exit_tree() -> void:
+	_clear_chunk_render_cache()
 	if sim != null and sim.streamer is AsyncChunkStreamer:
 		(sim.streamer as AsyncChunkStreamer).wait_for_all_pending()
+
+
+func _clear_chunk_render_cache() -> void:
+	for entry_var: Variant in chunk_render_cache.values():
+		var entry := entry_var as Dictionary
+		if entry.has("ground_rid"):
+			RenderingServer.free_rid(entry["ground_rid"] as RID)
+		if entry.has("obj_rid"):
+			RenderingServer.free_rid(entry["obj_rid"] as RID)
+	chunk_render_cache.clear()
 
 
 func _preload_actor_textures() -> void:
@@ -156,6 +207,9 @@ func _preload_actor_textures() -> void:
 func _load_world_mode(national_mode: bool) -> void:
 	admin_request += 1
 	terrain_cache_key.clear()
+	_clear_chunk_render_cache()
+	chunk_cache_rev += 1
+	minimap.mark_dirty()
 	_clear_all_physics_bodies()
 	if sim != null and sim.streamer is AsyncChunkStreamer:
 		(sim.streamer as AsyncChunkStreamer).wait_for_all_pending()
@@ -168,19 +222,32 @@ func _load_world_mode(national_mode: bool) -> void:
 		_zoom_animating = false
 	var init_res := SpawnFinder.create_world_simulation(use_national_map, initial_position, auto_gen_houses)
 	sim = init_res["sim"] as WorldSimulation
+	sim.zones_ref = zones
 	last_event_msg = String(init_res["msg"])
 
-	pawn = ColonistPawn.new("colonist_01", "Alex", sim.player_pos, 0)
-	pawn.role_title = "Founder"
+	pawn = ColonistPawn.new("colonist_01", leader_name, sim.player_pos, 0)
+	pawn.role_title = "Leader"
+	pawn.profession = "leader"
+	pawn.is_leader = true
+	pawn.loyalty = 100.0
+	commander_mode = false
+	direct_control_pawn_id = ""
 	sim.player_pos = pawn.pos
 	pawn.is_selected = true
 	colonists.assign([pawn])
+	prisoners.clear()
+	control_groups.clear()
+	last_group_tap_slot = 0
+	last_group_tap_ms = 0
+	active_formation = Tactics.Formation.LINE
+	tactical_cursor_order = ""
 	sim.active_colonists = colonists
 	camera_focus_world_pos = pawn.pos.duplicate_pos()
 	camera_rotation = 0
 	last_occluding_draw_count = 0
 	attack_target = {}
 	placement = ""
+	template_rotation = 0
 	selecting = false
 	zones.clear()
 	zones.region_id = sim.region_id
@@ -191,12 +258,19 @@ func _load_world_mode(national_mode: bool) -> void:
 	factions_mgr.reset()
 	room_detector.clear()
 	storyteller.reset()
+	exploration.clear()
+	_fog_refresh_accum = 0.0
+	_explored_for_survivor_accum = 0
+	progression = ProgressionScript.new()
+	last_renown_day = storyteller.survival_days
 	colony_hud.active_category = ColonyHud.ArchitectCategory.NONE
 	colony_hud.selected_tool_id = ""
 	colony_hud.show_work_tab = false
+	colony_hud.show_tech_tab = false
 	colony_hud.close_station_bills()
 	colony_alert_active = false
 	combat_tracers.clear()
+	noise_ripples.clear()
 	claimed_vehicles.clear()
 	parked_vehicles.clear()
 	raid_alert_timer = 0.0
@@ -209,11 +283,14 @@ func _load_world_mode(national_mode: bool) -> void:
 	zombie_mgr.sync_with_loaded_chunks(sim, safe_spawn_pos)
 	active_indoor_building = _get_active_indoor_room_or_building()
 	_sync_all_indoor_buildings()
+	exploration.refresh_visibility(sim, colonists)
 	queue_redraw()
 
 
 func _invalidate_terrain_cache() -> void:
+	chunk_cache_rev += 1
 	terrain_cache_key.clear()
+	minimap.mark_dirty()
 	queue_redraw()
 
 
@@ -240,28 +317,100 @@ func _collect_visible_unrescued_survivors() -> Array[Dictionary]:
 	return SpawnFinder.collect_visible_unrescued_survivors(sim)
 
 
+func rename_leader(new_name: String) -> void:
+	var cleaned := new_name.strip_edges().left(20)
+	if cleaned.is_empty():
+		cleaned = "Leader"
+	leader_name = cleaned
+	var leader := Leadership.find_leader(colonists)
+	if leader != null:
+		leader.display_name = leader_name
+	last_event_msg = "%s leads the survivors · %s" % [leader_name, Leadership.get_command_label(colonists)]
+	queue_redraw()
+
+
+func save_game(is_auto: bool = false, path: String = "") -> Dictionary:
+	var target := path if path != "" else SaveManager.DEFAULT_SAVE_PATH
+	var res := SaveManager.save_to_file(self, target)
+	if bool(res.get("ok", false)):
+		last_event_msg = "Autosaved colony progress." if is_auto else "Saved colony progress [F5]."
+	else:
+		last_event_msg = "Save failed: %s" % String(res.get("reason", "unknown"))
+	queue_redraw()
+	return res
+
+
+func load_game(path: String = "") -> Dictionary:
+	var target := path if path != "" else SaveManager.DEFAULT_SAVE_PATH
+	var res := SaveManager.load_from_file(self, target)
+	if bool(res.get("ok", false)):
+		_autosave_accum = 0.0
+		last_event_msg = "Loaded backup save!" if bool(res.get("used_backup", false)) else "Loaded saved colony [F9]."
+	else:
+		last_event_msg = "Load failed: %s" % String(res.get("reason", "no save"))
+	queue_redraw()
+	return res
+
+
+func emit_noise_ripple(wpos: WorldPosition, radius_m: float) -> void:
+	if wpos == null or radius_m <= 0.0:
+		return
+	noise_ripples.append({"pos": wpos.duplicate_pos(), "radius_m": radius_m, "ttl": 0.85, "max_ttl": 0.85})
+
+
+func get_direct_controlled_pawn() -> ColonistPawn:
+	if direct_control_pawn_id != "":
+		for cp: ColonistPawn in colonists:
+			if cp != null and cp.pawn_id == direct_control_pawn_id and not cp.downed and not cp.on_expedition:
+				return cp
+	if pawn != null and not pawn.downed and not pawn.on_expedition:
+		return pawn
+	return Leadership.find_leader(colonists)
+
+
+func _validate_commander_mode() -> void:
+	if not commander_mode:
+		return
+	var target := get_direct_controlled_pawn()
+	if target == null or target.downed or target.on_expedition:
+		if target != null:
+			target.player_controlled = false
+		commander_mode = false
+		direct_control_pawn_id = ""
+		last_event_msg = "Controlled survivor unavailable · Management Mode"
+
+
 func recruit_survivor(profile: Dictionary, at_tile: Vector2i = Vector2i(2147483647, 2147483647)) -> ColonistPawn:
 	var eid := String(profile.get("entity_id", ""))
 	if eid != "":
 		for existing in colonists:
 			if existing.pawn_id == eid:
 				return existing
+	if not Leadership.can_recruit(colonists):
+		var leader := Leadership.find_leader(colonists)
+		last_event_msg = "Command Cap reached (%d/%d) · Earn Renown to lead more survivors" % [Leadership.follower_count(colonists), Leadership.get_command_cap(leader)]
+		return null
+	if eid != "":
 		sim.streamer.set_entity_delta(eid, {"rescued": true})
 	var tile := at_tile if at_tile.x != 2147483647 else Vector2i(int(profile.get("tile_x", pawn.get_tile_coords().x)), int(profile.get("tile_y", pawn.get_tile_coords().y)))
 	var floor_id := int(profile.get("floor_id", pawn.pos.floor_id))
 	var spawn_pos := WorldPosition.from_meters(sim.region_id, float(tile.x) + 0.5, float(tile.y) + 0.5, floor_id)
 	var new_pawn := storyteller.build_colonist_from_profile(profile, spawn_pos, colonists.size() + 1)
+	new_pawn.loyalty = 85.0
 	colonists.append(new_pawn)
+	Leadership.add_renown(colonists, Leadership.RENOWN_RESCUE)
 	_refresh_window()
 	last_event_msg = "%s (%s) joined the colony! (Total: %d)" % [new_pawn.display_name, new_pawn.role_title, colonists.size()]
 	queue_redraw()
 	return new_pawn
 
 
-func trigger_storyteller_distress() -> Dictionary:
-	var ev := storyteller.trigger_radio_distress(sim, pawn.pos)
+func trigger_storyteller_distress(with_guards: bool = false) -> Dictionary:
+	var ev := storyteller.trigger_radio_distress(sim, pawn.pos, zombie_mgr if with_guards else null)
 	if ev.has("survivor"):
 		var surv := ev["survivor"] as Dictionary
+		if with_guards:
+			surv["guarded"] = true
 		ColonyJobRunner.designate_rescue_survivor(sim, scheduler, surv, pawn.pos.floor_id)
 		last_event_msg = String(ev.get("message", ""))
 		queue_redraw()
@@ -302,28 +451,101 @@ func _ensure_starter_stockpile() -> void:
 	_refresh_window()
 
 
-func accept_wanderer(candidate: ColonistPawn) -> void:
+func persuade_wanderer(candidate: ColonistPawn) -> Dictionary:
 	if candidate == null or not pending_wanderers.has(candidate):
-		return
+		return {"ok": false, "reason": "No candidate"}
+	if not Leadership.can_recruit(colonists):
+		var leader_cap := Leadership.find_leader(colonists)
+		last_event_msg = "Command Cap reached (%d/%d) · Earn Renown to lead more survivors" % [Leadership.follower_count(colonists), Leadership.get_command_cap(leader_cap)]
+		return {"ok": false, "reason": last_event_msg}
+	var req: Dictionary = candidate.recruit_requirement
+	if not req.is_empty():
+		var leader := Leadership.find_leader(colonists)
+		var req_renown := int(req.get("renown", 0))
+		var leader_ren := leader.renown if leader != null else 0
+		if leader_ren < req_renown:
+			last_event_msg = "%s requires %d Renown to join (have %d)" % [candidate.display_name, req_renown, leader_ren]
+			return {"ok": false, "reason": last_event_msg}
+		var req_item := String(req.get("item_type", ""))
+		var req_cnt := int(req.get("item_count", 0))
+		if req_item != "" and req_cnt > 0:
+			var sp := sim.get_colony_resource_ledger(zones).get("stockpile", {}) as Dictionary
+			var have_cnt := int(sp.get(req_item, 0))
+			if have_cnt < req_cnt:
+				last_event_msg = "%s requires %d %s in stockpile to join (have %d)" % [candidate.display_name, req_cnt, req_item, have_cnt]
+				return {"ok": false, "reason": last_event_msg}
+			sim.consume_colony_item(req_item, req_cnt, zones)
 	pending_wanderers.erase(candidate)
+	candidate.loyalty = 75.0
 	colonists.append(candidate)
 	_refresh_window()
 	last_event_msg = "%s (%s) joined the colony! (Total: %d)" % [candidate.display_name, candidate.role_title, colonists.size()]
 	queue_redraw()
+	return {"ok": true, "reason": ""}
+
+
+func accept_wanderer(candidate: ColonistPawn) -> void:
+	persuade_wanderer(candidate)
+
+
+func decline_wanderer(candidate: ColonistPawn) -> void:
+	if candidate == null:
+		return
+	pending_wanderers.erase(candidate)
+	last_event_msg = "Declined %s · They moved on." % candidate.display_name
+	queue_redraw()
+
+
+func check_exploration_survivor_offer(newly_explored: int) -> ColonistPawn:
+	if newly_explored <= 0 or sim == null or pawn == null:
+		return null
+	_explored_for_survivor_accum += newly_explored
+	if _explored_for_survivor_accum < EXPLORE_CELLS_PER_SURVIVOR_OFFER:
+		return null
+	if not pending_wanderers.is_empty() or colonists.size() >= ApocalypseStoryteller.MAX_AUTO_COLONISTS:
+		return null
+	_explored_for_survivor_accum = 0
+	var ev := storyteller.trigger_wanderer_joins(sim, pawn.pos, colonists.size() + 1, false)
+	var np: ColonistPawn = (ev["wanderer"] if ev.has("wanderer") else ev.get("colonist")) as ColonistPawn
+	if np != null:
+		if not pending_wanderers.has(np):
+			pending_wanderers.append(np)
+		last_event_msg = "Survivor discovered while exploring: %s (%s) requests to join!" % [np.display_name, np.role_title]
+		queue_redraw()
+	return np
+
+
+func capture_prisoner(raider: ColonistPawn) -> bool:
+	if raider == null or prisoners.has(raider):
+		return false
+	raider.is_prisoner = true
+	raider.downed = false
+	raider.is_drafted = false
+	raider.recruit_progress = 0.0
+	raider.loyalty = 35.0
+	prisoners.append(raider)
+	_refresh_window()
+	last_event_msg = "Captured %s (%s) · Guard/convert over time" % [raider.display_name, raider.role_title]
+	queue_redraw()
+	return true
 
 
 func trigger_storyteller_wanderer(auto_accept: bool = true) -> ColonistPawn:
 	var ev := storyteller.trigger_wanderer_joins(sim, pawn.pos, colonists.size() + 1, false)
 	if ev.has("colonist") or ev.has("wanderer"):
 		var np: ColonistPawn = (ev["colonist"] if ev.has("colonist") else ev["wanderer"]) as ColonistPawn
-		if auto_accept:
+		if auto_accept and Leadership.can_recruit(colonists):
 			colonists.append(np)
 			_refresh_window()
 			last_event_msg = String(ev.get("message", ""))
 		else:
 			if not pending_wanderers.has(np):
 				pending_wanderers.append(np)
-			last_event_msg = "%s (%s) wants to join the colony!" % [np.display_name, np.role_title]
+			if auto_accept:
+				var leader := Leadership.find_leader(colonists)
+				last_event_msg = "Command Cap reached (%d/%d) · %s waits outside" % [Leadership.follower_count(colonists), Leadership.get_command_cap(leader), np.display_name]
+			else:
+				last_event_msg = "%s (%s) wants to join the colony!" % [np.display_name, np.role_title]
 		queue_redraw()
 		return np
 	return null
@@ -359,12 +581,11 @@ func _update_door_physics_shape(entity_id: String, is_open: bool) -> void:
 
 
 func is_strategic_zoom() -> bool:
-	return use_national_map and zoom_level < STRATEGIC_ZOOM_THRESHOLD
+	return false
 
 
 func set_zoom_target(new_target: float, anchor_px: Vector2) -> void:
-	var min_z := MIN_NATIONAL_ZOOM if use_national_map else MIN_LOCAL_ZOOM
-	target_zoom_level = clampf(new_target, min_z, MAX_ZOOM)
+	target_zoom_level = clampf(new_target, MIN_LOCAL_ZOOM, MAX_ZOOM)
 	zoom_anchor_screen = anchor_px
 	_zoom_animating = true
 	queue_redraw()
@@ -402,7 +623,7 @@ func compute_edge_scroll_dir(pos: Vector2, vp: Vector2) -> Vector2:
 		return Vector2.ZERO
 	if not Rect2(Vector2.ZERO, vp).has_point(pos):
 		return Vector2.ZERO
-	if colony_hud.is_pointer_over_ui(pos, vp):
+	if colony_hud.is_pointer_over_ui(pos, vp) or minimap.get_rect(vp).has_point(pos):
 		return Vector2.ZERO
 	var edge := Vector2.ZERO
 	if pos.x <= EDGE_SCROLL_MARGIN_PX:
@@ -441,31 +662,67 @@ func _process(delta: float) -> void:
 				terrain_cache_key = []
 				queue_redraw()
 	_step_smooth_zoom(delta)
-	if not admin_dialog.visible and not work_menu.visible:
+	if window_focused and not admin_dialog.visible and not work_menu.visible and not leader_dialog.visible:
 		var dir := Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
 		dir += Vector2(int(Input.is_physical_key_pressed(KEY_D)) - int(Input.is_physical_key_pressed(KEY_A)),
 				int(Input.is_physical_key_pressed(KEY_S)) - int(Input.is_physical_key_pressed(KEY_W)))
-		var vp := get_viewport_rect().size
-		dir += compute_edge_scroll_dir(mouse_screen_pos, vp)
-		if dir != Vector2.ZERO:
-			if is_strategic_zoom():
-				_pan_camera(_screen_delta(dir.normalized() * delta * (900.0 if Input.is_key_pressed(KEY_SHIFT) else 420.0)))
-			else:
-				_pan_camera(_screen_delta(dir.normalized() * delta * (1400.0 if Input.is_key_pressed(KEY_SHIFT) else 520.0)))
+		if commander_mode and not tactical_paused:
+			var ctrl_pawn := get_direct_controlled_pawn()
+			if ctrl_pawn != null and not ctrl_pawn.downed and not ctrl_pawn.on_expedition:
+				if dir != Vector2.ZERO:
+					ctrl_pawn.clear_navigation()
+					var move_m := _screen_delta(dir)
+					ColonistStepper.move_pawn_direct(self, ctrl_pawn, move_m, delta * sim_time_scale, Input.is_key_pressed(KEY_SHIFT))
+				else:
+					if ctrl_pawn.state == ColonistPawn.State.MOVING and ctrl_pawn.nav_path_tiles.is_empty():
+						ctrl_pawn.state = ColonistPawn.State.IDLE
+					if camera_focus_world_pos.distance_meters_to(ctrl_pawn.pos) > 0.01:
+						_focus_camera(ctrl_pawn.pos)
+		else:
+			var vp := get_viewport_rect().size
+			dir += compute_edge_scroll_dir(mouse_screen_pos, vp)
+			if dir != Vector2.ZERO:
+				if is_strategic_zoom():
+					_pan_camera(_screen_delta(dir.normalized() * delta * (900.0 if Input.is_key_pressed(KEY_SHIFT) else 420.0)))
+				else:
+					_pan_camera(_screen_delta(dir.normalized() * delta * (1400.0 if Input.is_key_pressed(KEY_SHIFT) else 520.0)))
 	if not tactical_paused:
 		var dt := delta * sim_time_scale
 		elapsed += dt
+		if autosave_enabled and get_tree() != null and get_tree().current_scene == self:
+			_autosave_accum += delta
+			if _autosave_accum >= SaveManager.AUTOSAVE_INTERVAL_SEC:
+				_autosave_accum = 0.0
+				save_game(true)
 		if raid_alert_timer > 0.0:
 			raid_alert_timer = maxf(0.0, raid_alert_timer - dt)
 		for ti in range(combat_tracers.size() - 1, -1, -1):
 			combat_tracers[ti]["ttl"] = float(combat_tracers[ti]["ttl"]) - delta
 			if float(combat_tracers[ti]["ttl"]) <= 0.0:
 				combat_tracers.remove_at(ti)
+		for ri in range(noise_ripples.size() - 1, -1, -1):
+			noise_ripples[ri]["ttl"] = float(noise_ripples[ri]["ttl"]) - delta
+			if float(noise_ripples[ri]["ttl"]) <= 0.0:
+				noise_ripples.remove_at(ri)
 		zones.step_crops(dt)
 		_step_colonist(dt)
+		var car_msgs: Array[String] = factions_mgr.step_caravans(dt, sim, colonists, exploration, power_mgr, zombie_mgr)
+		if not car_msgs.is_empty():
+			last_event_msg = car_msgs[car_msgs.size() - 1]
+		_fog_refresh_accum += dt
+		if _fog_refresh_accum >= 0.2:
+			_fog_refresh_accum = 0.0
+			var newly_exp: int = exploration.refresh_visibility(sim, colonists)
+			if elapsed > 1.0 and newly_exp > 0:
+				check_exploration_survivor_offer(newly_exp)
+			progression.evaluate(self)
+		_validate_commander_mode()
 		sim.player_pos = pawn.pos
 		_sync_all_indoor_buildings()
 		var st_ev := storyteller.step(dt, sim, colonists, zones, sim.streamer.placed_structures.size(), zombie_mgr)
+		if storyteller.survival_days > last_renown_day:
+			Leadership.add_renown(colonists, Leadership.RENOWN_NEW_DAY * (storyteller.survival_days - last_renown_day))
+			last_renown_day = storyteller.survival_days
 		if st_ev.has("survivor"):
 			var surv := st_ev["survivor"] as Dictionary
 			ColonyJobRunner.designate_rescue_survivor(sim, scheduler, surv, pawn.pos.floor_id)
@@ -477,9 +734,16 @@ func _process(delta: float) -> void:
 			_refresh_window()
 			last_event_msg = String(st_ev.get("message", ""))
 		elif st_ev.has("colonist"):
-			colonists.append(st_ev["colonist"] as ColonistPawn)
+			var new_c := st_ev["colonist"] as ColonistPawn
+			if Leadership.can_recruit(colonists):
+				colonists.append(new_c)
+				last_event_msg = String(st_ev.get("message", ""))
+			else:
+				if not pending_wanderers.has(new_c):
+					pending_wanderers.append(new_c)
+				var leader := Leadership.find_leader(colonists)
+				last_event_msg = "Command Cap reached (%d/%d) · %s waits outside" % [Leadership.follower_count(colonists), Leadership.get_command_cap(leader), new_c.display_name]
 			_refresh_window()
-			last_event_msg = String(st_ev.get("message", ""))
 		elif int(st_ev.get("type", -1)) == ApocalypseStoryteller.EventType.ZOMBIE_RAID:
 			raid_alert_timer = 12.0
 			last_event_msg = String(st_ev.get("message", ""))
@@ -660,10 +924,19 @@ func _on_survivor_rescued(surv: Dictionary, tile: Vector2i) -> void:
 	recruit_survivor(surv, tile)
 
 
+func _on_vehicle_salvaged(vid: String) -> void:
+	parked_vehicles.erase(vid)
+	claimed_vehicles.erase(vid)
+	queue_redraw()
+
+
 func _refresh_window() -> void:
 	var stream := sim.streamer as AsyncChunkStreamer
 	stream.anchored_chunks.clear()
 	var keys := zones.get_anchored_chunk_keys()
+	for pr_pawn in prisoners:
+		if pr_pawn != null:
+			keys.append(pr_pawn.get_chunk_key())
 	for c_pawn in colonists:
 		keys.append(c_pawn.get_chunk_key())
 		var segment_start := c_pawn.pos
@@ -694,6 +967,10 @@ func _step_colonist(dt: float) -> void:
 	if String(f_res.get("event_msg", "")) != "":
 		last_event_msg = String(f_res["event_msg"])
 	ColonistStepper.step_colonists(self, dt)
+	for c_r: ColonistPawn in colonists:
+		if c_r != null and c_r.has_meta("recon_target_tile"):
+			Exploration.step_scout_recon_continuation(self, c_r)
+	exploration.refresh_visibility(sim, colonists)
 
 
 func _step_single_colonist(c_pawn: ColonistPawn, dt: float) -> void:

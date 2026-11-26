@@ -46,6 +46,9 @@ const TRAIT_CATALOG: Dictionary = {
 }
 
 const DEFAULT_TRAIT_ORDER: Array[String] = ["optimist", "hard_worker", "night_owl", "compassionate", "nervous"]
+const LEADER_AURA_MOOD_BONUS := 8.0
+const LOYALTY_STRIKE_THRESHOLD := 30.0
+const LOYALTY_DESERT_THRESHOLD := 10.0
 
 
 static func pick_default_traits(pawn_id: String) -> Array[String]:
@@ -192,8 +195,57 @@ static func compute_mood_breakdown(
 			reasons.append({"label": "Friend %s injured" % other.display_name, "delta": -12.0})
 			break
 
+	if pawn.in_command_aura:
+		target += LEADER_AURA_MOOD_BONUS
+		reasons.append({"label": "Leader nearby", "delta": LEADER_AURA_MOOD_BONUS})
+
 	reasons.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return absf(float(a["delta"])) > absf(float(b["delta"])))
 	return {
 		"target": clampf(target, 5.0, 100.0),
 		"reasons": reasons,
 	}
+
+
+static func step_loyalty(pawn: ColonistPawn, dt: float, colonists: Array, indoors: bool, has_food: bool) -> String:
+	if pawn == null or pawn.is_prisoner:
+		return ""
+	if pawn.is_leader:
+		pawn.loyalty = 100.0
+		pawn.is_on_strike = false
+		return ""
+	var leader: ColonistPawn = null
+	for c_raw in colonists:
+		var c := c_raw as ColonistPawn
+		if c != null and c.is_leader:
+			leader = c
+			break
+	var pos_rate := 0.0
+	if pawn.morale >= 65.0:
+		pos_rate += 0.35
+	if pawn.in_command_aura:
+		pos_rate += 0.25
+	if indoors:
+		pos_rate += 0.10
+	if leader != null and leader.renown >= 25:
+		pos_rate += 0.10
+	if leader != null and bool(leader.leader_skills.get("charisma", false)) and pos_rate > 0.0:
+		pos_rate *= 1.15
+	var neg_rate := 0.0
+	if pawn.hunger < 20.0:
+		neg_rate += 0.80
+	if not has_food:
+		neg_rate += 0.25
+	if pawn.morale < 35.0:
+		neg_rate += 0.65
+	if pawn.rest < 15.0:
+		neg_rate += 0.30
+	if not pawn.injuries.is_empty():
+		neg_rate += 0.20
+	var was_strike := pawn.is_on_strike
+	pawn.loyalty = clampf(pawn.loyalty + (pos_rate - neg_rate) * dt, 0.0, 100.0)
+	pawn.is_on_strike = pawn.loyalty < LOYALTY_STRIKE_THRESHOLD
+	if pawn.loyalty <= LOYALTY_DESERT_THRESHOLD and not pawn.downed:
+		return "deserted"
+	if pawn.is_on_strike and not was_strike:
+		return "strike"
+	return ""

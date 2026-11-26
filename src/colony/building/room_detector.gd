@@ -75,7 +75,8 @@ func recompute_rooms_around(sim: WorldSimulation, center_tile: Vector2i, floor_i
 		if tile_to_room_id.has(seed_tile) or visited_outside.has(seed_tile):
 			continue
 		var t := sim.streamer.get_tile_at(sim.region_id, seed_tile.x, seed_tile.y, floor_id)
-		if t < 0 or _is_wall_or_door(t) or t == ChunkData.TileType.WATER:
+		var st_seed := sim.streamer.get_placed_structure(sim.region_id, seed_tile.x, seed_tile.y, floor_id)
+		if t < 0 or _is_wall_or_door(t) or bool(st_seed.get("encloses_room", false)) or t == ChunkData.TileType.WATER:
 			continue
 		var room := _flood_room(sim, seed_tile, floor_id, visited_outside)
 		if not room.is_empty():
@@ -119,8 +120,8 @@ func _flood_room(sim: WorldSimulation, seed_tile: Vector2i, floor_id: int, visit
 			if nt < 0 or nt == ChunkData.TileType.WATER:
 				enclosed = false
 				break
-			if _is_wall_or_door(nt):
-				var pst := sim.streamer.get_placed_structure(sim.region_id, nxt.x, nxt.y, floor_id)
+			var pst := sim.streamer.get_placed_structure(sim.region_id, nxt.x, nxt.y, floor_id)
+			if _is_wall_or_door(nt) or bool(pst.get("encloses_room", false)):
 				if not pst.is_empty() and bool(pst.get("encloses_room", false)):
 					has_player_boundary = true
 				continue

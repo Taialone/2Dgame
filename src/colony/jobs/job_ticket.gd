@@ -17,6 +17,8 @@ enum JobType {
 	TEND_PATIENT = 10,
 	REFUEL_GENERATOR = 11,
 	RESEARCH = 12,
+	SALVAGE_VEHICLE = 13,
+	SCAVENGE_BUILDING = 14,
 }
 
 enum Status {
@@ -77,9 +79,9 @@ func get_work_category() -> String:
 	match job_type:
 		JobType.CHOP_TREE:
 			return "chop"
-		JobType.DECONSTRUCT, JobType.CONSTRUCT_BLUEPRINT, JobType.REPAIR_STRUCTURE:
+		JobType.DECONSTRUCT, JobType.CONSTRUCT_BLUEPRINT, JobType.REPAIR_STRUCTURE, JobType.SALVAGE_VEHICLE:
 			return "construct"
-		JobType.HAUL_ITEM:
+		JobType.HAUL_ITEM, JobType.SCAVENGE_BUILDING:
 			return "haul"
 		JobType.RESCUE_SURVIVOR, JobType.CARRY_TO_BED, JobType.TEND_PATIENT:
 			return "doctor"
@@ -99,3 +101,83 @@ func get_progress_ratio() -> float:
 	if work_total_sec <= 0.0:
 		return 1.0
 	return clampf(1.0 - (work_left_sec / work_total_sec), 0.0, 1.0)
+
+
+static func _encode_value(v: Variant) -> Variant:
+	if v is Vector2i:
+		var vi := v as Vector2i
+		return {"__v2i": [vi.x, vi.y]}
+	if v is WorldPosition:
+		return {"__wpos": (v as WorldPosition).to_dict()}
+	if v is Dictionary:
+		var out: Dictionary = {}
+		for k in (v as Dictionary).keys():
+			out[k] = _encode_value((v as Dictionary)[k])
+		return out
+	if v is Array:
+		var arr: Array = []
+		for item in (v as Array):
+			arr.append(_encode_value(item))
+		return arr
+	return v
+
+
+static func _decode_value(v: Variant) -> Variant:
+	if v is Dictionary:
+		var d := v as Dictionary
+		if d.has("__v2i") and d["__v2i"] is Array and (d["__v2i"] as Array).size() >= 2:
+			var a := d["__v2i"] as Array
+			return Vector2i(int(a[0]), int(a[1]))
+		if d.has("__wpos") and d["__wpos"] is Dictionary:
+			return WorldPosition.from_dict(d["__wpos"] as Dictionary)
+		var out: Dictionary = {}
+		for k in d.keys():
+			out[k] = _decode_value(d[k])
+		return out
+	if v is Array:
+		var arr: Array = []
+		for item in (v as Array):
+			arr.append(_decode_value(item))
+		return arr
+	return v
+
+
+func to_dict() -> Dictionary:
+	return {
+		"ticket_id": ticket_id,
+		"job_type": job_type,
+		"status": status,
+		"target_pos": target_pos.to_dict() if target_pos != null else {},
+		"target_tile": [target_tile.x, target_tile.y],
+		"destination_tile": [destination_tile.x, destination_tile.y],
+		"assigned_pawn_id": assigned_pawn_id,
+		"base_priority": base_priority,
+		"player_forced": player_forced,
+		"work_left_sec": work_left_sec,
+		"work_total_sec": work_total_sec,
+		"payload": _encode_value(payload),
+	}
+
+
+static func from_dict(data: Dictionary) -> JobTicket:
+	var tp := WorldPosition.from_dict(data.get("target_pos", {}) as Dictionary)
+	var pld: Dictionary = _decode_value(data.get("payload", {})) as Dictionary
+	var t := JobTicket.new(
+		String(data.get("ticket_id", "")),
+		int(data.get("job_type", JobType.CHOP_TREE)),
+		tp,
+		float(data.get("work_total_sec", 3.0)),
+		pld
+	)
+	t.status = int(data.get("status", Status.PENDING))
+	t.work_left_sec = float(data.get("work_left_sec", t.work_total_sec))
+	if data.has("target_tile") and data["target_tile"] is Array and (data["target_tile"] as Array).size() >= 2:
+		var tt := data["target_tile"] as Array
+		t.target_tile = Vector2i(int(tt[0]), int(tt[1]))
+	if data.has("destination_tile") and data["destination_tile"] is Array and (data["destination_tile"] as Array).size() >= 2:
+		var dt := data["destination_tile"] as Array
+		t.destination_tile = Vector2i(int(dt[0]), int(dt[1]))
+	t.assigned_pawn_id = String(data.get("assigned_pawn_id", ""))
+	t.base_priority = int(data.get("base_priority", 2))
+	t.player_forced = bool(data.get("player_forced", false))
+	return t

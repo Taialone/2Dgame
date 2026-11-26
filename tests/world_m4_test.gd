@@ -90,7 +90,7 @@ func run() -> void:
 		check(stream.get_tile_at(sim.region_id, door.x, door.y, 0) == ChunkData.TileType.DOOR_OPEN, "Door opened during travel")
 		key(scene, KEY_SPACE)
 		key(scene, KEY_R)
-		key(scene, KEY_B)
+		scene.placement = "bp_wood_wall"
 		point = scene._screen_pos(goal)
 		click(scene, point, MOUSE_BUTTON_LEFT, true)
 		click(scene, point, MOUSE_BUTTON_LEFT, false)

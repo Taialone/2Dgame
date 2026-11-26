@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import subprocess
 import numpy as np
 from PIL import Image
 
@@ -462,5 +463,14 @@ def build_colony_atlas(out_dir: Path) -> None:
 
 
 if __name__ == "__main__":
-    build_atlas(Path("assets/pixel/tiles"))
+    root = Path(__file__).resolve().parents[1]
+    source = root / "tools/aseprite_sources/world_iso_atlas_gritty.aseprite"
+    if source.is_file():
+        # The hand-authored source supersedes the legacy procedural building art.
+        subprocess.run([
+            str(root / "tools/aseprite/aseprite.exe"), "--batch", str(source),
+            "--save-as", str(root / "assets/pixel/tiles/world_iso_atlas.png"),
+        ], check=True)
+    else:
+        build_atlas(Path("assets/pixel/tiles"))
     build_colony_atlas(Path("assets/pixel/tiles"))

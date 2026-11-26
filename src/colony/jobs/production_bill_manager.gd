@@ -15,6 +15,17 @@ const MODE_LABELS: Dictionary = {
 	BillMode.DO_FOREVER: "Forever",
 }
 
+const RECIPE_ORDER: Array[String] = [
+	"cook_meal",
+	"craft_medkit",
+	"craft_medkit_pro",
+	"craft_ammo",
+	"craft_bow",
+	"craft_cloth_vest",
+	"craft_toolkit",
+	"craft_backpack",
+]
+
 const RECIPES: Dictionary = {
 	"cook_meal": {
 		"id": "cook_meal",
@@ -36,15 +47,65 @@ const RECIPES: Dictionary = {
 		"output_count": 1,
 		"work_sec": 3.5,
 	},
-	"smelt_scrap": {
-		"id": "smelt_scrap",
-		"label": "Smelt Scrap",
+	"craft_medkit_pro": {
+		"id": "craft_medkit_pro",
+		"label": "Field Medkit",
 		"station_ids": ["workbench"],
 		"work_category": "craft",
-		"ingredients": {"wood": 4},
-		"output_item": "scrap",
+		"ingredients": {"cloth": 2, "components": 1},
+		"output_item": "medkit",
 		"output_count": 2,
+		"work_sec": 3.2,
+	},
+	"craft_ammo": {
+		"id": "craft_ammo",
+		"label": "Craft Ammo",
+		"station_ids": ["workbench"],
+		"work_category": "craft",
+		"ingredients": {"scrap": 2, "components": 1},
+		"output_item": "ammo",
+		"output_count": 6,
 		"work_sec": 3.0,
+	},
+	"craft_bow": {
+		"id": "craft_bow",
+		"label": "Craft Bow",
+		"station_ids": ["workbench"],
+		"work_category": "craft",
+		"ingredients": {"wood": 4, "cloth": 1},
+		"output_item": "bow",
+		"output_count": 1,
+		"work_sec": 3.2,
+	},
+	"craft_cloth_vest": {
+		"id": "craft_cloth_vest",
+		"label": "Cloth Vest",
+		"station_ids": ["workbench"],
+		"work_category": "craft",
+		"ingredients": {"cloth": 3, "scrap": 1},
+		"output_item": "cloth_vest",
+		"output_count": 1,
+		"work_sec": 3.5,
+	},
+	"craft_toolkit": {
+		"id": "craft_toolkit",
+		"label": "Craft Toolkit",
+		"station_ids": ["workbench"],
+		"work_category": "craft",
+		"ingredients": {"scrap": 3, "components": 2},
+		"output_item": "toolkit",
+		"output_count": 1,
+		"work_sec": 3.5,
+	},
+	"craft_backpack": {
+		"id": "craft_backpack",
+		"label": "Craft Backpack",
+		"station_ids": ["workbench"],
+		"work_category": "craft",
+		"ingredients": {"cloth": 4, "wood": 1},
+		"output_item": "backpack",
+		"output_count": 1,
+		"work_sec": 3.2,
 	},
 }
 
@@ -63,7 +124,7 @@ static func get_recipe(recipe_id: String) -> Dictionary:
 
 static func get_recipes_for_station(station_id: String) -> Array[Dictionary]:
 	var hits: Array[Dictionary] = []
-	for key: String in ["cook_meal", "craft_medkit", "smelt_scrap"]:
+	for key: String in RECIPE_ORDER:
 		var rec: Dictionary = RECIPES[key] as Dictionary
 		var stations: Array = rec.get("station_ids", []) as Array
 		if station_id in stations:

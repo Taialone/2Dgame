@@ -72,7 +72,7 @@ Chạy kiểm thử không cần mở giao diện bằng `Godot_v4.7.2-stable_wi
 ### Tài liệu chi tiết (`docs/`)
 - [Danh sách Task & Kế hoạch Phát triển Mới (`task_game_doing.md`)](docs/task_game_doing.md) — Lộ trình nâng cấp tách biệt khỏi Mốc 1–7 (`[TODO]`/`[DOING]`/`[PASS]`: Nền móng Thế giới 1:1, Thủ lĩnh, Thu phục theo Ngành nghề, Chiến thuật RTS/Trang bị & Sương mù).
 - [Tiến độ Dự án & Kiến trúc Hệ thống](docs/TIEN_DO_DU_AN.md) — Kiến trúc tổng thể, bảng phím điều khiển F5 và các tính năng đã hoàn thành (Mốc 1 → Mốc 7+).
-- [Tích hợp AI & Kết quả Kiểm chứng](docs/AI_INTEGRATION.md) — Cấu hình môi trường Godot/Python/MCP và danh sách 17 bộ test tự động.
+- [Tích hợp AI & Kết quả Kiểm chứng](docs/AI_INTEGRATION.md) — Cấu hình môi trường Godot/Python/MCP và danh sách 31 bộ test tự động.
 - [Dữ liệu Bản đồ Toàn Cầu & Việt Nam](docs/VIETNAM_MAP_DATA.md) — Cấu trúc gói `global_land.bin`, `global_metadata.json`, `vietnam_*` và `OsmOnDemandStreamer`.
 - [Hướng dẫn AI (`AGENTS.md`)](AGENTS.md) — Quy tắc lập trình bất biến khi AI chỉnh sửa mã nguồn.
 
@@ -86,7 +86,7 @@ Chạy kiểm thử không cần mở giao diện bằng `Godot_v4.7.2-stable_wi
 | `src/world/` | Nền tảng thế giới 1:1 (`WorldPosition`, `FloatingOrigin`), streaming, gameplay & renderer |
 | `assets/` | Sprite pixel-art (`pixel/`) và hiệu ứng âm thanh (`audio/`) |
 | `data/` | Dữ liệu GIS thô và các gói bản đồ đã biên dịch (`packs/`) |
-| `tests/` | 17 bộ kiểm thử tự động chạy bằng Godot `--headless` |
+| `tests/` | 31 bộ kiểm thử tự động chạy bằng Godot `--headless` |
 | `tools/` | Script biên dịch bản đồ, sinh asset, benchmark, `aseprite/` (portable) & `aseprite_sources/` |
 | `previews/` | Ảnh chụp kiểm chứng render mới nhất (`archive/` chứa ảnh các mốc cũ) |
 | `docs/` | Toàn bộ tài liệu markdown của dự án |

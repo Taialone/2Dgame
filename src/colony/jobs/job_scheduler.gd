@@ -53,7 +53,7 @@ func cancel_tickets_at_tile(tile: Vector2i) -> int:
 
 ## Tìm công việc phù hợp nhất cho 1 ColonistPawn dựa trên bảng Work Priorities (1..4) và khoảng cách.
 func request_best_job_for_pawn(pawn: ColonistPawn, filter: Callable = Callable()) -> JobTicket:
-	if pawn == null or pawn.is_drafted:
+	if pawn == null or pawn.is_drafted or pawn.player_controlled:
 		return null
 
 	var best_ticket: JobTicket = null
@@ -67,7 +67,9 @@ func request_best_job_for_pawn(pawn: ColonistPawn, filter: Callable = Callable()
 			continue
 		var category := t.get_work_category()
 		var prio := int(pawn.work_priorities.get(category, 0))
-		if prio <= 0:
+		if bool(t.payload.get("leader", false)):
+			prio = 0
+		elif prio <= 0:
 			continue
 		var dist_m := pawn.pos.distance_meters_to(t.target_pos)
 		if prio < best_priority or (prio == best_priority and dist_m < best_dist_m):
@@ -109,3 +111,23 @@ func force_assign_ticket(pawn: ColonistPawn, ticket: JobTicket) -> bool:
 	pawn.is_drafted = false
 	pawn.current_job_id = ticket.ticket_id
 	return true
+
+
+func to_dict() -> Dictionary:
+	var arr: Array[Dictionary] = []
+	for t in tickets:
+		if t == null or t.status == JobTicket.Status.COMPLETED or t.status == JobTicket.Status.CANCELLED:
+			continue
+		arr.append(t.to_dict())
+	return {
+		"next_ticket_seq": _next_ticket_seq,
+		"tickets": arr,
+	}
+
+
+func from_dict(data: Dictionary) -> void:
+	clear()
+	_next_ticket_seq = maxi(1, int(data.get("next_ticket_seq", 1)))
+	for raw_t in data.get("tickets", []):
+		if raw_t is Dictionary:
+			tickets.append(JobTicket.from_dict(raw_t as Dictionary))

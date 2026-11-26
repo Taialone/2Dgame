@@ -17,6 +17,8 @@ enum BuildableKind {
 	LAMP = 9,
 	GENERATOR = 10,
 	FRIDGE = 11,
+	WATCHTOWER = 12,
+	GATE = 13,
 }
 
 const CATALOG: Dictionary = {
@@ -128,6 +130,28 @@ const CATALOG: Dictionary = {
 		"encloses_room": false,
 		"hp": 120,
 	},
+	BuildableKind.WATCHTOWER: {
+		"id": "watchtower",
+		"label": "Watchtower",
+		"cost": {"wood": 12, "scrap": 6},
+		"work_sec": 4.5,
+		"blocks_movement": false,
+		"blocks_zombies": true,
+		"encloses_room": false,
+		"hp": 220,
+		"range_bonus_m": 5.0,
+		"vision_bonus_m": 6.0,
+	},
+	BuildableKind.GATE: {
+		"id": "gate",
+		"label": "Base Gate",
+		"cost": {"wood": 10, "scrap": 8},
+		"work_sec": 3.5,
+		"blocks_movement": false,
+		"blocks_zombies": true,
+		"encloses_room": true,
+		"hp": 260,
+	},
 }
 
 ## Lưu bản vẽ theo khóa chuỗi "%s:%d:%d:%d" % [region_id, tile_x, tile_y, floor_id]
@@ -221,8 +245,11 @@ func place_blueprint(
 		"work_left_sec": float(spec["work_sec"]),
 		"work_total_sec": float(spec["work_sec"]),
 		"blocks_movement": bool(spec.get("blocks_movement", false)),
+		"blocks_zombies": bool(spec.get("blocks_zombies", false)),
 		"encloses_room": bool(spec.get("encloses_room", false)),
 		"hp": int(spec.get("hp", 100)),
+		"range_bonus_m": float(spec.get("range_bonus_m", 0.0)),
+		"vision_bonus_m": float(spec.get("vision_bonus_m", 0.0)),
 	}
 	blueprints[key] = bp
 	return bp
@@ -279,10 +306,13 @@ func complete_blueprint(bp: Dictionary, sim: WorldSimulation) -> String:
 		"kind": kind,
 		"label": String(bp["label"]),
 		"blocks_movement": bool(bp.get("blocks_movement", false)),
+		"blocks_zombies": bool(bp.get("blocks_zombies", false)),
 		"encloses_room": bool(bp.get("encloses_room", false)),
 		"cost": (bp.get("required_materials", {}) as Dictionary).duplicate(),
 		"hp": max_hp,
 		"max_hp": max_hp,
+		"range_bonus_m": float(bp.get("range_bonus_m", 0.0)),
+		"vision_bonus_m": float(bp.get("vision_bonus_m", 0.0)),
 	}
 	var cid := sim.streamer.set_placed_structure(region_id, tile.x, tile.y, floor_id, structure)
 
@@ -301,3 +331,41 @@ func complete_blueprint(bp: Dictionary, sim: WorldSimulation) -> String:
 			pass
 
 	return cid
+
+
+func to_dict() -> Dictionary:
+	var items: Array[Dictionary] = []
+	for k in blueprints.keys():
+		var bp := blueprints[k] as Dictionary
+		var t: Vector2i = bp.get("tile", Vector2i.ZERO) as Vector2i
+		items.append({
+			"region_id": String(bp.get("region_id", "")),
+			"x": t.x,
+			"y": t.y,
+			"floor_id": int(bp.get("floor_id", 0)),
+			"kind": int(bp.get("kind", BuildableKind.WOOD_WALL)),
+			"delivered_materials": (bp.get("delivered_materials", {}) as Dictionary).duplicate(true),
+			"work_left_sec": float(bp.get("work_left_sec", 2.0)),
+			"work_total_sec": float(bp.get("work_total_sec", 2.0)),
+		})
+	return {"items": items}
+
+
+func from_dict(data: Dictionary) -> void:
+	clear()
+	for raw_bp in data.get("items", []):
+		if not (raw_bp is Dictionary):
+			continue
+		var d := raw_bp as Dictionary
+		var bp := place_blueprint(
+			String(d.get("region_id", "")),
+			Vector2i(int(d.get("x", 0)), int(d.get("y", 0))),
+			int(d.get("kind", BuildableKind.WOOD_WALL)),
+			int(d.get("floor_id", 0))
+		)
+		if bp.is_empty():
+			continue
+		if d.has("delivered_materials") and d["delivered_materials"] is Dictionary:
+			bp["delivered_materials"] = (d["delivered_materials"] as Dictionary).duplicate(true)
+		bp["work_left_sec"] = float(d.get("work_left_sec", bp["work_left_sec"]))
+		bp["work_total_sec"] = float(d.get("work_total_sec", bp["work_total_sec"]))

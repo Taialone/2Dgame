@@ -3,6 +3,8 @@ extends RefCounted
 ## Renders the Strategic Full-Vietnam National Map (Multi-LOD < 0.35),
 ## top-down debug fallback, and the core HUD telemetry / inspection overlay.
 
+const Exploration = preload("res://src/colony/director/colony_exploration.gd")
+
 const TOPDOWN_COLORS: Array[Color] = [
 	Color("283b2c"), # GRASS
 	Color("434a4b"), # ROAD
@@ -78,7 +80,10 @@ static func draw_topdown_debug(
 				var tc_scr: Vector2 = map._world_m_to_screen(Vector2(float(tx) + 0.5 - origin_e_m, float(ty) + 0.5 - origin_n_m), cam_local, center_px)
 				map.draw_rect(Rect2(tc_scr - tile_sz * 0.5, tile_sz), col)
 	for z: Dictionary in map.zombie_mgr.zombies:
-		var z_local: Vector2 = map.sim.floating_origin.world_to_local_meters(z["pos"] as WorldPosition)
+		var zpos := z["pos"] as WorldPosition
+		if ("exploration" in map) and map.exploration != null and map.exploration.enabled and not map.exploration.is_tile_visible(zpos.to_tile_coords()):
+			continue
+		var z_local: Vector2 = map.sim.floating_origin.world_to_local_meters(zpos)
 		var z_scr: Vector2 = map._world_m_to_screen(z_local, cam_local, center_px)
 		map.draw_circle(z_scr, 4.0, Color("d45044") if String(z["state"]) == "chase" else Color("7fb878"))
 	for surv: Dictionary in map._collect_visible_unrescued_survivors():
@@ -91,8 +96,8 @@ static func draw_topdown_debug(
 static func draw_hud(map: Node2D, vp: Vector2, p_ck: ChunkKey) -> void:
 	if map.zombie_mgr.hit_flash_timer > 0.0:
 		map.draw_rect(Rect2(Vector2.ZERO, vp), Color(0.75, 0.12, 0.10, map.zombie_mgr.hit_flash_timer * 0.9))
-	map.draw_rect(Rect2(16, 16, 610, 185), Color(0.04, 0.06, 0.07, 0.88))
-	map.draw_rect(Rect2(16, 16, 610, 185), Color(0.85, 0.68, 0.38, 0.45), false, 1.0)
+	map.draw_rect(Rect2(16, 54, 610, 148), Color(0.04, 0.06, 0.07, 0.88))
+	map.draw_rect(Rect2(16, 54, 610, 148), Color(0.85, 0.68, 0.38, 0.45), false, 1.0)
 	var pending := (map.sim.streamer as AsyncChunkStreamer).get_pending_count() if map.sim.streamer is AsyncChunkStreamer else 0
 	var commit_us := (map.sim.streamer as AsyncChunkStreamer).last_commit_usec if map.sim.streamer is AsyncChunkStreamer else 0
 	var indoor_txt := String(map.active_indoor_building.get("entity_id", "OUTDOOR"))
@@ -129,7 +134,7 @@ static func draw_hud(map: Node2D, vp: Vector2, p_ck: ChunkKey) -> void:
 	if vn_loc != "":
 		lines.append(vn_loc)
 	for i in lines.size():
-		map.draw_string(map.font, Vector2(28, 42 + i * 26), lines[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("8bd48b") if i == 4 else (Color("e0dfca") if i > 0 else Color("d8ae62")))
+		map.draw_string(map.font, Vector2(28, 75 + i * 23), lines[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("8bd48b") if i == 4 else (Color("e0dfca") if i > 0 else Color("d8ae62")))
 
 	map.colony_hud._inspect_panel_rect = Rect2()
 	if not map.last_inspection.is_empty():
@@ -180,7 +185,7 @@ static func draw_hud(map: Node2D, vp: Vector2, p_ck: ChunkKey) -> void:
 
 	map.draw_rect(Rect2(16, vp.y - 48, vp.x - 32, 30), Color(0.04, 0.06, 0.07, 0.88))
 	map.draw_string(map.font, Vector2(28, vp.y - 28), map.last_event_msg, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("97aaa4"))
-	map.draw_string(map.font, Vector2(28, vp.y - 54), "WASD/Edges: Camera · Q/E: Rotate · Right-Click: Move/Chop/Act · C: Chop · P: Stockpile · B: Wall · R/F: Draft · Tab: Work · Space: Pause · T: GPS · Esc: Cancel", HORIZONTAL_ALIGNMENT_LEFT, -1, 13)
+	map.draw_string(map.font, Vector2(28, vp.y - 54), "Left-click: Select · Right-click: Move/Work/Attack · WASD: Camera · L: Leader/Auto · B: Build · Tab: Work · Space: Pause · Q/E: Rotate", HORIZONTAL_ALIGNMENT_LEFT, -1, 13)
 
 
 static func ensure_national_map_texture(map: Node2D) -> void:
@@ -372,6 +377,29 @@ static func draw_strategic_national_map(
 		map.draw_circle(cscr, 4.0, Color("f5d27a"))
 		if c_pawn == map.pawn:
 			map.draw_string(map.font, cscr + Vector2(12.0, -6.0), "CURRENT POS (%s)" % c_pawn.display_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("f5d27a"))
+
+	if ("exploration" in map) and map.exploration != null:
+		for poi_var: Variant in (map.exploration as Exploration).discovered_pois.values():
+			var poi := poi_var as Dictionary
+			var ptile: Vector2i = poi.get("tile", Vector2i.ZERO) as Vector2i
+			var ppos := WorldPosition.from_meters(map.sim.region_id, float(ptile.x) + 0.5, float(ptile.y) + 0.5, int(poi.get("floor_id", 0)))
+			var pscr: Vector2 = map._screen_pos(ppos)
+			if not Rect2(Vector2(-80, -80), vp + Vector2(160, 160)).has_point(pscr):
+				continue
+			var looted := bool(poi.get("looted", false))
+			var role := String(poi.get("poi_role", "residential"))
+			var pcol := Color("657472") if looted else Exploration.get_poi_color(role)
+			map.draw_circle(pscr, 4.5, pcol)
+			map.draw_string(map.font, pscr + Vector2(7.0, 4.0), "[%s]" % Exploration.get_poi_short_tag(role), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, pcol)
+
+	if ("factions_mgr" in map) and map.factions_mgr != null:
+		for car: Dictionary in map.factions_mgr.active_caravans:
+			var bt: Vector2i = car.get("base_tile", Vector2i.ZERO) as Vector2i
+			var tt: Vector2i = car.get("target_tile", Vector2i.ZERO) as Vector2i
+			var fl: int = int(car.get("floor_id", 0))
+			var bscr: Vector2 = map._screen_pos(WorldPosition.from_meters(map.sim.region_id, float(bt.x) + 0.5, float(bt.y) + 0.5, fl))
+			var tscr: Vector2 = map._screen_pos(WorldPosition.from_meters(map.sim.region_id, float(tt.x) + 0.5, float(tt.y) + 0.5, fl))
+			map.draw_line(bscr, tscr, Color("63e0e8"), 2.0)
 
 	var bar_target_px := 140.0
 	var bar_m := bar_target_px / maxf(px_per_m, 0.0000001)

@@ -166,6 +166,22 @@ func update(sim: WorldSimulation, delta: float, player_indoors: bool) -> bool:
 	return any_moved
 
 
+func alert_noise(noise_pos: WorldPosition, radius_m: float) -> int:
+	if noise_pos == null or radius_m <= 0.0:
+		return 0
+	var alerted := 0
+	for z: Dictionary in zombies:
+		var zpos := z.get("pos") as WorldPosition
+		if zpos == null or zpos.floor_id != noise_pos.floor_id:
+			continue
+		if zpos.distance_meters_to(noise_pos) <= radius_m:
+			z["state"] = "chase"
+			z["noise_pos"] = noise_pos.duplicate_pos()
+			z["noise_timer"] = 10.0
+			alerted += 1
+	return alerted
+
+
 func update_colony(
 	sim: WorldSimulation,
 	delta: float,
@@ -203,6 +219,12 @@ func update_colony(
 		var tc := float(z.get("trap_cd", 0.0))
 		if tc > 0.0:
 			z["trap_cd"] = maxf(0.0, tc - delta)
+		var nt := float(z.get("noise_timer", 0.0))
+		if nt > 0.0:
+			nt = maxf(0.0, nt - delta)
+			z["noise_timer"] = nt
+			if nt <= 0.0:
+				z.erase("noise_pos")
 
 		var target_pawn: ColonistPawn = null
 		var best_dist := 999999.0
@@ -224,12 +246,12 @@ func update_colony(
 			dx_m = float(target_pawn.pos.east_mm - zpos.east_mm) / float(WorldPosition.TILE_MM)
 			dy_m = float(target_pawn.pos.north_mm - zpos.north_mm) / float(WorldPosition.TILE_MM)
 			dist = sqrt(dx_m * dx_m + dy_m * dy_m)
-			if not is_raider and dist > 48.0:
+			if not is_raider and dist > 48.0 and float(z.get("noise_timer", 0.0)) <= 0.0:
 				continue
 			target_tile = target_pawn.get_tile_coords()
 			var target_indoors := (room_detector != null and room_detector.has_roof_at(target_tile)) or not sim.get_building_at(target_pawn.pos).is_empty()
 			aggro_range = 96.0 if is_raider else (AGGRO_INDOOR_M if target_indoors else AGGRO_OUTDOOR_M)
-		elif not is_raider:
+		elif not is_raider and float(z.get("noise_timer", 0.0)) <= 0.0:
 			continue
 
 		var move_dir := Vector2.ZERO
@@ -240,7 +262,15 @@ func update_colony(
 				move_dir = Vector2(dx_m / dist, dy_m / dist)
 				z["facing"] = move_dir
 			speed = CHASE_SPEED_MPS
-			if dist <= ATTACK_RANGE_M and float(z["hit_cd"]) <= 0.0:
+			var on_tower := not CombatResolver.get_watchtower_at(sim, target_tile, target_pawn.pos.floor_id).is_empty()
+			if on_tower and dist <= 1.65 and float(z["hit_cd"]) <= 0.0:
+				var tower_breach := CombatResolver.try_breach_obstacle(sim, obstacle_hp, target_tile, target_pawn.pos.floor_id, z, room_detector, physics_root, chunk_bodies)
+				if bool(tower_breach.get("hit", false)):
+					any_moved = true
+				if bool(tower_breach.get("destroyed", false)):
+					world_changed = true
+					events.append(String(tower_breach.get("msg", "")))
+			elif not on_tower and dist <= ATTACK_RANGE_M and float(z["hit_cd"]) <= 0.0:
 				z["hit_cd"] = 1.1
 				var dmg := 8 if CombatResolver.has_sandbag_cover(sim, target_tile, target_pawn.pos.floor_id) else 12
 				target_pawn.take_damage(dmg)
@@ -248,6 +278,19 @@ func update_colony(
 				hit_flash_timer = 0.25
 				if target_pawn.downed:
 					events.append("%s was downed by a zombie!" % target_pawn.display_name)
+		elif float(z.get("noise_timer", 0.0)) > 0.0 and z.has("noise_pos"):
+			var npos := z["noise_pos"] as WorldPosition
+			var ndx := float(npos.east_mm - zpos.east_mm) / float(WorldPosition.TILE_MM)
+			var ndy := float(npos.north_mm - zpos.north_mm) / float(WorldPosition.TILE_MM)
+			var ndist := sqrt(ndx * ndx + ndy * ndy)
+			if ndist > 0.5:
+				z["state"] = "chase"
+				move_dir = Vector2(ndx / ndist, ndy / ndist)
+				z["facing"] = move_dir
+				speed = CHASE_SPEED_MPS
+			else:
+				z["noise_timer"] = 0.0
+				z.erase("noise_pos")
 		else:
 			z["state"] = "wander"
 			var wt := float(z.get("wander_timer", 1.0)) - delta
@@ -429,3 +472,64 @@ static func _has_line_of_sight(sim: WorldSimulation, a: WorldPosition, b: WorldP
 
 static func _can_stand_at(sim: WorldSimulation, east_mm: int, north_mm: int, floor_id: int) -> bool:
 	return CombatResolver.can_stand_at(sim, east_mm, north_mm, floor_id)
+
+
+func to_dict() -> Dictionary:
+	var z_arr: Array[Dictionary] = []
+	for z: Dictionary in zombies:
+		var zp := z.get("pos") as WorldPosition
+		var fac := z.get("facing", Vector2.RIGHT) as Vector2
+		var wdir := z.get("wander_dir", Vector2.RIGHT) as Vector2
+		z_arr.append({
+			"id": String(z.get("id", "")),
+			"chunk_id": String(z.get("chunk_id", "")),
+			"pos": zp.to_dict() if zp != null else {},
+			"variant": int(z.get("variant", 0)),
+			"hp": int(z.get("hp", ZOMBIE_MAX_HP)),
+			"facing_x": fac.x,
+			"facing_y": fac.y,
+			"state": String(z.get("state", "wander")),
+			"is_raider": bool(z.get("is_raider", false)),
+			"wander_dir_x": wdir.x,
+			"wander_dir_y": wdir.y,
+			"wander_timer": float(z.get("wander_timer", 1.0)),
+			"hit_cd": float(z.get("hit_cd", 0.0)),
+			"trap_cd": float(z.get("trap_cd", 0.0)),
+		})
+	return {
+		"zombies": z_arr,
+		"spawned_chunks": spawned_chunks.duplicate(true),
+		"killed_ids": killed_ids.duplicate(true),
+		"obstacle_hp": obstacle_hp.duplicate(true),
+		"player_hp": player_hp,
+		"next_raid_seq": _next_raid_seq,
+	}
+
+
+func from_dict(data: Dictionary) -> void:
+	reset()
+	spawned_chunks = Dictionary(data.get("spawned_chunks", {})).duplicate(true)
+	killed_ids = Dictionary(data.get("killed_ids", {})).duplicate(true)
+	var ohp: Dictionary = Dictionary(data.get("obstacle_hp", {}))
+	for k in ohp.keys():
+		obstacle_hp[String(k)] = int(ohp[k])
+	player_hp = int(data.get("player_hp", 100))
+	_next_raid_seq = maxi(1, int(data.get("next_raid_seq", 1)))
+	for raw_z in data.get("zombies", []):
+		if not (raw_z is Dictionary):
+			continue
+		var d := raw_z as Dictionary
+		zombies.append({
+			"id": String(d.get("id", "")),
+			"chunk_id": String(d.get("chunk_id", "")),
+			"pos": WorldPosition.from_dict(d.get("pos", {}) as Dictionary),
+			"variant": int(d.get("variant", 0)),
+			"hp": int(d.get("hp", ZOMBIE_MAX_HP)),
+			"facing": Vector2(float(d.get("facing_x", 1.0)), float(d.get("facing_y", 0.0))),
+			"state": String(d.get("state", "wander")),
+			"is_raider": bool(d.get("is_raider", false)),
+			"wander_dir": Vector2(float(d.get("wander_dir_x", 1.0)), float(d.get("wander_dir_y", 0.0))),
+			"wander_timer": float(d.get("wander_timer", 1.0)),
+			"hit_cd": float(d.get("hit_cd", 0.0)),
+			"trap_cd": float(d.get("trap_cd", 0.0)),
+		})

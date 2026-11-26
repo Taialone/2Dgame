@@ -136,12 +136,13 @@ func run() -> void:
 	check(scene.pawn.pos.distance_meters_to(tokyo) <= 25.0, "Colonist arrives at Tokyo GPS location")
 	check(scene.sim._can_stand_at(scene.pawn.pos.east_mm, scene.pawn.pos.north_mm, scene.pawn.pos.floor_id), "Colonist snapped to walkable tile at Tokyo")
 
-	# Verify Full-Asia strategic zoom out & texture generation.
-	scene.set_zoom_target(scene.MIN_NATIONAL_ZOOM, Vector2(960, 540))
-	scene.zoom_level = scene.MIN_NATIONAL_ZOOM
-	check(scene.is_strategic_zoom(), "Continental zoom enters strategic Asia map mode")
-	WorldIsoRenderer.ensure_national_map_texture(scene)
-	check(scene.national_map_tex != null and scene.national_map_tex.get_width() > 2000 and scene.national_map_tex.get_height() >= 1800, "Strategic world overview texture covers the globe")
+	# Verify zoom-out is capped at MIN_LOCAL_ZOOM (no continental lag zoom) & bottom-right minimap maps clicks.
+	scene.set_zoom_target(0.01, Vector2(960, 540))
+	check(is_equal_approx(scene.target_zoom_level, scene.MIN_LOCAL_ZOOM) and not scene.is_strategic_zoom(), "Zoom-out is capped at MIN_LOCAL_ZOOM without strategic map mode")
+	var mm_rect: Rect2 = scene.minimap.get_rect(Vector2(1440, 900))
+	check(mm_rect.position.x > 1100.0 and mm_rect.position.y > 650.0, "Minimap sits in bottom-right corner")
+	var mm_click_wp: WorldPosition = scene.minimap.screen_to_world_pos(mm_rect.get_center() + Vector2(20, -15), scene, Vector2(1440, 900))
+	check(mm_click_wp != null and mm_click_wp.region_id == scene.sim.region_id, "Minimap click maps to valid WorldPosition")
 
 	# Verify roadside Vietnamese rowhouses on OSM road chunks + multi-story tall_buildings detection.
 	var road_chunk := ChunkData.new(ChunkKey.new("vietnam", 500, 500, 0))
@@ -158,21 +159,15 @@ func run() -> void:
 	check(rowhouse_count >= 2, "Roadside shophouses populate along vn:osm roads (got %d)" % rowhouse_count)
 	check(not tall_list.is_empty(), "Multi-story buildings detected on procedural rowhouses")
 
-	# Verify abandoned vehicles stay stationary on road tiles and can be mounted/dismounted.
+	# Verify street vehicles are temporarily disabled when VEHICLES_ENABLED == false.
 	scene.zoom_level = 1.0
 	var bt_tile := tokyo.to_tile_coords()
 	var vis_rect := Rect2i(bt_tile - Vector2i(96, 96), Vector2i(192, 192))
 	var vehicles := WorldIsoRenderer.collect_visible_vehicles(scene, vis_rect)
-	check(not vehicles.is_empty(), "Abandoned cars and motorbikes spawn on visible city road tiles")
-	if not vehicles.is_empty():
-		var first_v: Dictionary = vehicles[0]
-		scene.elapsed = 12.5
-		var vehicles_later := WorldIsoRenderer.collect_visible_vehicles(scene, vis_rect)
-		check(not vehicles_later.is_empty() and (vehicles_later[0]["world_m"] as Vector2) == (first_v["world_m"] as Vector2), "Abandoned vehicles do not move on their own")
-		ColonistSimStepper.mount_pawn_to_vehicle(scene, scene.pawn, first_v)
-		check(scene.pawn.is_mounted() and scene.claimed_vehicles.has(String(first_v["vehicle_id"])), "Colonist can mount abandoned vehicle")
-		ColonistSimStepper.dismount_pawn(scene, scene.pawn)
-		check(not scene.pawn.is_mounted() and scene.parked_vehicles.size() == 1, "Dismounting leaves vehicle parked at colonist position")
+	check(not WorldVehicleRenderer.VEHICLES_ENABLED, "Vehicles should be temporarily disabled")
+	check(vehicles.is_empty(), "No street vehicles spawn while VEHICLES_ENABLED == false")
+	ColonistSimStepper.mount_pawn_to_vehicle(scene, scene.pawn, {"vehicle_id": "v_disabled", "world_m": Vector2(bt_tile), "tex_id": "car_red"})
+	check(not scene.pawn.is_mounted(), "Colonist cannot mount vehicles while disabled")
 	check(scene.vehicle_textures.has("grave_tombstone"), "Grave tombstone texture is preloaded for dead colonists")
 
 	scene.free()

@@ -28,6 +28,7 @@ func _init() -> void:
 	scene.colonists.append(p3)
 
 	# 1. Trade with Tram Y Te Thu Duc (5 wood -> 2 medkit)
+	scene.zones.paint_rect(base_tile, base_tile, ZoneManager.ZoneType.STOCKPILE, 0)
 	sim.spawn_ground_item("wood", 5, base_tile, 0)
 	var rep_before: int = int((scene.factions_mgr.factions["tram_yte_thu_duc"] as Dictionary).get("relation", 0))
 	var tr_res: Dictionary = scene.factions_mgr.trade_with_faction("tram_yte_thu_duc", "wood", 5, "medkit", 2, sim, base_tile, 0)

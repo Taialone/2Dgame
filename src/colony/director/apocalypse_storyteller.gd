@@ -19,40 +19,62 @@ const MAX_AUTO_COLONISTS := 6
 const SURVIVOR_ARCHETYPES: Array[Dictionary] = [
 	{
 		"name": "Linh",
+		"profession": "medic",
 		"role_title": "Medic",
 		"palette_variant": 1,
 		"skills": {"construction": 3, "mining": 2, "farming": 5, "shooting": 4, "melee": 3, "medical": 9},
-		"work_priorities": {"firefight": 1, "patient": 1, "doctor": 1, "construct": 4, "chop": 3, "plant": 2, "haul": 2, "clean": 2},
-	},
-	{
-		"name": "Minh",
-		"role_title": "Builder",
-		"palette_variant": 2,
-		"skills": {"construction": 9, "mining": 6, "farming": 3, "shooting": 4, "melee": 5, "medical": 2},
-		"work_priorities": {"firefight": 1, "patient": 1, "doctor": 4, "construct": 1, "chop": 2, "plant": 4, "haul": 3, "clean": 3},
-	},
-	{
-		"name": "Khoa",
-		"role_title": "Scout",
-		"palette_variant": 3,
-		"skills": {"construction": 4, "mining": 5, "farming": 4, "shooting": 8, "melee": 7, "medical": 3},
-		"work_priorities": {"firefight": 1, "patient": 1, "doctor": 3, "construct": 3, "chop": 1, "plant": 3, "haul": 1, "clean": 4},
-	},
-	{
-		"name": "Thao",
-		"role_title": "Botanist",
-		"palette_variant": 4,
-		"skills": {"construction": 4, "mining": 3, "farming": 9, "shooting": 4, "melee": 4, "medical": 5},
-		"work_priorities": {"firefight": 1, "patient": 1, "doctor": 2, "construct": 3, "chop": 2, "plant": 1, "haul": 2, "clean": 2},
+		"work_priorities": {"firefight": 1, "patient": 1, "doctor": 1, "construct": 4, "cook": 2, "craft": 2, "chop": 3, "plant": 2, "haul": 2, "clean": 2},
 	},
 	{
 		"name": "Dung",
+		"profession": "engineer",
 		"role_title": "Engineer",
+		"palette_variant": 2,
+		"skills": {"construction": 9, "mining": 7, "farming": 3, "shooting": 6, "melee": 4, "medical": 4},
+		"work_priorities": {"firefight": 1, "patient": 1, "doctor": 3, "construct": 1, "cook": 3, "craft": 1, "chop": 2, "plant": 4, "haul": 2, "clean": 3},
+	},
+	{
+		"name": "Nam",
+		"profession": "soldier",
+		"role_title": "Soldier",
+		"palette_variant": 3,
+		"is_defender": true,
+		"skills": {"construction": 4, "mining": 4, "farming": 2, "shooting": 9, "melee": 8, "medical": 3},
+		"work_priorities": {"firefight": 1, "patient": 1, "doctor": 3, "construct": 3, "cook": 4, "craft": 2, "chop": 2, "plant": 4, "haul": 2, "clean": 4},
+	},
+	{
+		"name": "Khoa",
+		"profession": "scout",
+		"role_title": "Scout",
+		"palette_variant": 4,
+		"skills": {"construction": 4, "mining": 5, "farming": 4, "shooting": 7, "melee": 7, "medical": 3},
+		"work_priorities": {"firefight": 1, "patient": 1, "doctor": 3, "construct": 3, "cook": 3, "craft": 3, "chop": 1, "plant": 3, "haul": 1, "clean": 4},
+	},
+	{
+		"name": "Thao",
+		"profession": "botanist_cook",
+		"role_title": "Botanist/Cook",
 		"palette_variant": 5,
-		"skills": {"construction": 8, "mining": 7, "farming": 3, "shooting": 6, "melee": 4, "medical": 4},
-		"work_priorities": {"firefight": 1, "patient": 1, "doctor": 3, "construct": 1, "chop": 2, "plant": 4, "haul": 2, "clean": 3},
+		"skills": {"construction": 4, "mining": 3, "farming": 9, "shooting": 4, "melee": 4, "medical": 5},
+		"work_priorities": {"firefight": 1, "patient": 1, "doctor": 2, "construct": 3, "cook": 1, "craft": 2, "chop": 2, "plant": 1, "haul": 2, "clean": 2},
 	},
 ]
+
+
+static func build_recruit_requirement(profession: String) -> Dictionary:
+	match profession:
+		"medic":
+			return {"renown": 10, "item_type": "medkit", "item_count": 1}
+		"engineer":
+			return {"renown": 10, "item_type": "meal", "item_count": 2}
+		"soldier":
+			return {"renown": 15, "item_type": "meal", "item_count": 2}
+		"scout":
+			return {"renown": 5, "item_type": "food", "item_count": 2}
+		"botanist_cook":
+			return {"renown": 5, "item_type": "meal", "item_count": 1}
+		_:
+			return {"renown": 5, "item_type": "food", "item_count": 2}
 
 var survival_days: int = 1
 var elapsed_day_sec: float = 0.0
@@ -127,6 +149,11 @@ func build_colonist_from_profile(
 	var variant := int(profile.get("palette_variant", ((colonist_seq - 1) % 5) + 1))
 	var npc := ColonistPawn.new(pawn_id, pname, spawn_pos, variant)
 	npc.role_title = String(profile.get("role_title", "Survivor"))
+	npc.profession = String(profile.get("profession", ""))
+	npc.is_defender = bool(profile.get("is_defender", false))
+	npc.loyalty = float(profile.get("loyalty", 80.0))
+	if profile.has("recruit_requirement") and profile["recruit_requirement"] is Dictionary:
+		npc.recruit_requirement = (profile["recruit_requirement"] as Dictionary).duplicate(true)
 	if profile.has("hp"):
 		npc.hp = clampi(int(profile["hp"]), 35, npc.max_hp)
 	if profile.has("skills") and profile["skills"] is Dictionary:
@@ -136,7 +163,7 @@ func build_colonist_from_profile(
 	return npc
 
 
-func trigger_radio_distress(sim: WorldSimulation, center_pos: WorldPosition) -> Dictionary:
+func trigger_radio_distress(sim: WorldSimulation, center_pos: WorldPosition, zombie_mgr: WorldZombieManager = null) -> Dictionary:
 	if sim == null or center_pos == null:
 		return {}
 	var seq := _next_event_seq
@@ -148,6 +175,32 @@ func trigger_radio_distress(sim: WorldSimulation, center_pos: WorldPosition) -> 
 	var placed := ProceduralHouseGenerator.spawn_rescue_encounter_near(sim, center_pos, profile)
 	if placed.is_empty():
 		return {}
+	if zombie_mgr != null:
+		var sx := int(placed.get("tile_x", 0))
+		var sy := int(placed.get("tile_y", 0))
+		var sf := int(placed.get("floor_id", center_pos.floor_id))
+		var spawned_guards := 0
+		for off: Vector2i in [Vector2i(2, 0), Vector2i(-2, 0), Vector2i(0, 2), Vector2i(0, -2), Vector2i(3, 1), Vector2i(-3, -1)]:
+			if spawned_guards >= 2:
+				break
+			var gx := sx + off.x
+			var gy := sy + off.y
+			if sim.is_tile_walkable(gx, gy, sf):
+				var gpos := WorldPosition.from_meters(sim.region_id, float(gx) + 0.5, float(gy) + 0.5, sf)
+				zombie_mgr.zombies.append({
+					"id": "sos_guard_%d_%d" % [seq, spawned_guards],
+					"chunk_id": gpos.to_chunk_key().to_id(),
+					"pos": gpos,
+					"variant": (seq + spawned_guards) % 3,
+					"hp": WorldZombieManager.ZOMBIE_MAX_HP,
+					"facing": Vector2(1.0, 0.0),
+					"state": "wander",
+					"wander_dir": Vector2(1.0, 0.0),
+					"wander_timer": 1.5,
+					"hit_cd": 0.0,
+					"trap_cd": 0.0,
+				})
+				spawned_guards += 1
 	var ev := {
 		"event_id": "evt_%03d" % seq,
 		"type": EventType.RADIO_DISTRESS,
@@ -199,12 +252,43 @@ func trigger_wanderer_joins(
 		"wanderer": new_pawn,
 	}
 	if as_candidate:
-		ev["message"] = "%s (%s) is wandering nearby and wants to join! (Click badge to accept)" % [new_pawn.display_name, new_pawn.role_title]
+		new_pawn.recruit_requirement = build_recruit_requirement(new_pawn.profession)
+		var req := new_pawn.recruit_requirement
+		ev["message"] = "%s (%s) nearby · Persuade: %d Renown + %dx %s" % [
+			new_pawn.display_name,
+			new_pawn.role_title,
+			int(req.get("renown", 0)),
+			int(req.get("item_count", 0)),
+			String(req.get("item_type", "food")),
+		]
 	else:
 		ev["colonist"] = new_pawn
 		ev["message"] = "%s (%s) arrived at the colony and wants to join!" % [new_pawn.display_name, new_pawn.role_title]
 	event_log.append(ev)
 	return ev
+
+
+func spawn_capturable_raider(sim: WorldSimulation, center_pos: WorldPosition, seq_num: int) -> ColonistPawn:
+	if sim == null or center_pos == null:
+		return null
+	var arch := generate_survivor_profile(seq_num + 2)
+	arch["role_title"] = "Raider"
+	arch["hp"] = 40
+	arch["loyalty"] = 35.0
+	var base := center_pos.to_tile_coords()
+	var spawn_tile := base
+	for off: Vector2i in [Vector2i(2, 0), Vector2i(-2, 0), Vector2i(0, 2), Vector2i(0, -2), Vector2i(1, 1)]:
+		var c := base + off
+		if sim.is_tile_walkable(c.x, c.y, center_pos.floor_id):
+			spawn_tile = c
+			break
+	var spos := WorldPosition.from_meters(sim.region_id, float(spawn_tile.x) + 0.5, float(spawn_tile.y) + 0.5, center_pos.floor_id)
+	var pr := build_colonist_from_profile(arch, spos, seq_num)
+	pr.pawn_id = "prisoner_%03d" % seq_num
+	pr.is_prisoner = true
+	pr.recruit_progress = 0.0
+	pr.loyalty = 35.0
+	return pr
 
 
 func trigger_zombie_raid(
@@ -259,6 +343,30 @@ func step(
 				return trigger_zombie_raid(sim, focus, colonists.size(), zombie_mgr)
 			if colonists.size() < MAX_AUTO_COLONISTS:
 				if (_next_event_seq % 2) == 1:
-					return trigger_radio_distress(sim, focus)
+					return trigger_radio_distress(sim, focus, zombie_mgr)
 				return trigger_wanderer_joins(sim, focus, colonists.size() + 1, true)
 	return {}
+
+
+func to_dict() -> Dictionary:
+	return {
+		"survival_days": survival_days,
+		"elapsed_day_sec": elapsed_day_sec,
+		"next_event_timer_sec": next_event_timer_sec,
+		"colony_wealth": colony_wealth,
+		"next_event_seq": _next_event_seq,
+		"event_log": event_log.duplicate(true),
+	}
+
+
+func from_dict(data: Dictionary) -> void:
+	reset()
+	survival_days = maxi(1, int(data.get("survival_days", 1)))
+	elapsed_day_sec = float(data.get("elapsed_day_sec", 0.0))
+	next_event_timer_sec = float(data.get("next_event_timer_sec", FIRST_EVENT_DELAY_SEC))
+	colony_wealth = float(data.get("colony_wealth", 100.0))
+	_next_event_seq = maxi(1, int(data.get("next_event_seq", 1)))
+	event_log.clear()
+	for ev in data.get("event_log", []):
+		if ev is Dictionary:
+			event_log.append((ev as Dictionary).duplicate(true))

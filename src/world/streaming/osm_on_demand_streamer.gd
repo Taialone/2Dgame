@@ -2,6 +2,7 @@ class_name OsmOnDemandStreamer
 extends RefCounted
 
 const Coordinates = preload("res://src/world/core/uit_coordinates.gd")
+const HouseGen = preload("res://src/world/gameplay/procedural_house_generator.gd")
 const LAND_KIND := ChunkData.TileType
 
 const BLOCK_CHUNKS := 8
@@ -231,13 +232,13 @@ static func classify_poi_role(tags: Dictionary) -> String:
 	var shop := String(tags.get("shop", "")).to_lower()
 	if amenity in ["hospital", "clinic", "pharmacy", "doctors"] or building in ["hospital", "clinic", "pharmacy", "doctors"]:
 		return "medical"
-	if shop != "" or amenity in ["marketplace", "restaurant", "cafe", "fast_food"] or building in ["retail", "supermarket", "commercial"]:
+	if shop != "" or amenity in ["marketplace", "supermarket", "restaurant", "cafe", "fast_food"] or building in ["retail", "supermarket", "commercial"]:
 		return "market"
-	if amenity in ["fuel", "car_repair"] or building in ["industrial", "warehouse", "garages", "service"]:
+	if amenity in ["fuel", "gas_station", "car_repair", "garage"] or building in ["industrial", "warehouse", "garages", "garage", "service"]:
 		return "industrial"
-	if amenity in ["university", "college", "school", "library", "research_institute"] or building in ["university", "school", "college"]:
+	if amenity in ["university", "college", "school", "library", "research_institute"] or building in ["university", "school", "college", "library"]:
 		return "education"
-	if amenity in ["police", "fire_station"] or building in ["military", "barracks", "government"]:
+	if amenity in ["police", "fire_station"] or building in ["military", "barracks", "government", "police"]:
 		return "security"
 	return "residential"
 
@@ -595,8 +596,9 @@ static func _subdivide_large_building(
 	var span_y := max_by - min_by + 1
 	if span_x < 14 and span_y < 14:
 		return
+	var do_both := span_x >= 18 and span_y >= 18
 	var split_vert := span_x >= span_y
-	if split_vert:
+	if split_vert or do_both:
 		var mid_x := (min_bx + max_bx) >> 1
 		var run_start := -1
 		for y in range(min_by + 1, max_by + 1):
@@ -624,7 +626,7 @@ static func _subdivide_large_building(
 						"default_open": false,
 					})
 				run_start = -1
-	else:
+	if (not split_vert) or do_both:
 		var mid_y := (min_by + max_by) >> 1
 		var run_start := -1
 		for x in range(min_bx + 1, max_bx + 1):
@@ -720,6 +722,214 @@ static func _place_road_facing_door(
 	})
 
 
+static func _decompose_mask_to_rects(
+	mask: PackedByteArray,
+	min_x: int,
+	min_y: int,
+	max_x: int,
+	max_y: int,
+	x0: int,
+	y0: int
+) -> Array[Rect2i]:
+	var bw := max_x - min_x + 1
+	var bh := max_y - min_y + 1
+	var filled := 0
+	for y in range(min_y, max_y + 1):
+		for x in range(min_x, max_x + 1):
+			if mask[y * 64 + x] != 0:
+				filled += 1
+	if filled >= int(float(bw * bh) * 0.86):
+		return [Rect2i(x0 + min_x, y0 + min_y, bw, bh)]
+
+	var work := mask.duplicate()
+	var rects: Array[Rect2i] = []
+	var heights := PackedInt32Array()
+	heights.resize(64)
+	for _iter in 12:
+		heights.fill(0)
+		var best_area := 0
+		var best_rect := Rect2i()
+		for y in range(min_y, max_y + 1):
+			for x in range(min_x, max_x + 1):
+				heights[x] = heights[x] + 1 if work[y * 64 + x] != 0 else 0
+			for x in range(min_x, max_x + 1):
+				var h := heights[x]
+				if h <= 0:
+					continue
+				var min_h := h
+				for rx in range(x, min_x - 1, -1):
+					min_h = mini(min_h, heights[rx])
+					if min_h <= 0:
+						break
+					var rw := x - rx + 1
+					if rw >= 3 and min_h >= 3:
+						var area := rw * min_h
+						if area > best_area:
+							best_area = area
+							best_rect = Rect2i(rx, y - min_h + 1, rw, min_h)
+		if best_area <= 0:
+			break
+		rects.append(Rect2i(x0 + best_rect.position.x, y0 + best_rect.position.y, best_rect.size.x, best_rect.size.y))
+		for py in range(best_rect.position.y, best_rect.end.y):
+			for px in range(best_rect.position.x, best_rect.end.x):
+				work[py * 64 + px] = 0
+	if rects.is_empty():
+		rects.append(Rect2i(x0 + min_x, y0 + min_y, bw, bh))
+	return rects
+
+
+static func _classify_building_archetype(
+	poi_role: String,
+	btype: String,
+	bw: int,
+	bh: int,
+	filled: int,
+	h_seed: int
+) -> String:
+	if poi_role == "medical":
+		return "clinic_vn"
+	if poi_role == "industrial":
+		return "workshop_vn"
+	if poi_role in ["education", "security"]:
+		return "townhouse_vn"
+	if filled >= 220 or (bw >= 18 and bh >= 18):
+		return "supermarket_vn"
+	if poi_role == "market":
+		return "minimart_vn"
+	if btype in ["supermarket", "mall", "commercial", "retail"]:
+		return "supermarket_vn" if filled >= 140 else "minimart_vn"
+	if (bw <= 7 or bh <= 7) and (h_seed & 1) == 0:
+		return "townhouse_vn"
+	return "cottage_vn" if (h_seed % 3) != 0 else "townhouse_vn"
+
+
+static func _parcelize_residential_block(
+	chunk: ChunkData,
+	x0: int,
+	y0: int,
+	local_pts: Array[Vector2],
+	min_v: Vector2,
+	max_v: Vector2,
+	poly_area: float,
+	b_id: String,
+	buf: PackedByteArray,
+	road_tiles: Array[Vector2i]
+) -> bool:
+	var h_base := absi(b_id.hash())
+	# Occasionally place 1 compact neighborhood supermarket on huge blocks (>= 420 m^2)
+	if poly_area >= 420.0 and (h_base % 10) == 0:
+		var sm_w := clampi(roundi((max_v.x - min_v.x) * 0.55), 14, 18)
+		var sm_h := clampi(roundi((max_v.y - min_v.y) * 0.55), 12, 16)
+		var cx_m := roundi((min_v.x + max_v.x) * 0.5 - float(sm_w) * 0.5)
+		var cy_m := roundi((min_v.y + max_v.y) * 0.5 - float(sm_h) * 0.5)
+		if cx_m >= 1 and cy_m >= 1 and cx_m + sm_w <= 62 and cy_m + sm_h <= 62:
+			var ok_sm := true
+			for py in range(cy_m - 1, cy_m + sm_h + 1):
+				for px in range(cx_m - 1, cx_m + sm_w + 1):
+					if px < 0 or px >= 64 or py < 0 or py >= 64 or buf[py * 64 + px] != 0:
+						ok_sm = false
+						break
+					var ct := chunk.get_tile(px, py)
+					if ct != LAND_KIND.GRASS:
+						ok_sm = false
+						break
+				if not ok_sm:
+					break
+			if ok_sm:
+				var w_tiles: Array[Vector2i] = []
+				for py in range(cy_m, cy_m + sm_h):
+					for px in range(cx_m, cx_m + sm_w):
+						var edge := (px == cx_m or px == cx_m + sm_w - 1 or py == cy_m or py == cy_m + sm_h - 1)
+						chunk.set_tile(px, py, LAND_KIND.WALL if edge else LAND_KIND.FLOOR)
+						if edge:
+							w_tiles.append(Vector2i(px, py))
+				_subdivide_large_building(chunk, cx_m, cy_m, cx_m + sm_w - 1, cy_m + sm_h - 1, x0, y0, b_id)
+				_place_road_facing_door(chunk, w_tiles, road_tiles, x0, y0, b_id)
+				chunk.add_entity({
+					"kind": "building", "role": "building", "id": b_id, "entity_id": b_id,
+					"name": "Neighborhood Supermarket", "poi_role": "market",
+					"bounds": Rect2i(x0 + cx_m, y0 + cy_m, sm_w, sm_h),
+					"meta": {"levels": 1, "inferred_levels": false, "poi_role": "market", "btype": "supermarket", "archetype": "supermarket_vn", "roof_rects": [Rect2i(x0 + cx_m, y0 + cy_m, sm_w, sm_h)]},
+				})
+				HouseGen._furnish_building_interior(chunk, x0, y0, Rect2i(cx_m, cy_m, sm_w, sm_h), "supermarket_vn", h_base, b_id, false)
+				return true
+
+	# Otherwise parcelize into compact 6..8m x 6..8m 1-2 story Vietnamese houses with 2m alleys
+	var sx_start := maxi(1, floori(min_v.x))
+	var sy_start := maxi(1, floori(min_v.y))
+	var sx_end := mini(56, ceili(max_v.x) - 5)
+	var sy_end := mini(56, ceili(max_v.y) - 5)
+	var stamped := 0
+	for ly0 in range(sy_start, sy_end + 1, 9):
+		for lx0 in range(sx_start, sx_end + 1, 9):
+			var lh := HouseGen._hash4(x0 + lx0, y0 + ly0, h_base, stamped)
+			var lw := 6 + (lh % 3)
+			var l_h := 6 + ((lh >> 3) % 3)
+			if lx0 + lw >= 63 or ly0 + l_h >= 63:
+				continue
+			var center_ok := _point_in_polygon(Vector2(float(lx0) + float(lw) * 0.5, float(ly0) + float(l_h) * 0.5), local_pts)
+			if not center_ok:
+				continue
+			var corner_hits := 0
+			for cpt: Vector2 in [
+				Vector2(float(lx0) + 0.5, float(ly0) + 0.5),
+				Vector2(float(lx0 + lw) - 0.5, float(ly0) + 0.5),
+				Vector2(float(lx0) + 0.5, float(ly0 + l_h) - 0.5),
+				Vector2(float(lx0 + lw) - 0.5, float(ly0 + l_h) - 0.5),
+			]:
+				if _point_in_polygon(cpt, local_pts):
+					corner_hits += 1
+			if corner_hits < 3:
+				continue
+			var clear := true
+			for py in range(ly0 - 1, ly0 + l_h + 1):
+				for px in range(lx0 - 1, lx0 + lw + 1):
+					if px < 0 or px >= 64 or py < 0 or py >= 64 or buf[py * 64 + px] != 0 or chunk.get_tile(px, py) != LAND_KIND.GRASS:
+						clear = false
+						break
+				if not clear:
+					break
+			if not clear:
+				continue
+
+			var arch_roll := (lh >> 10) % 100
+			var arch := "cottage_vn"
+			var role := "residential"
+			var lvs := 1
+			if arch_roll < 45:
+				arch = "cottage_vn"
+			elif arch_roll < 75:
+				arch = "townhouse_vn"
+				lvs = 2
+			elif arch_roll < 88:
+				arch = "minimart_vn"
+				role = "market"
+			elif arch_roll < 94:
+				arch = "clinic_vn"
+				role = "medical"
+			else:
+				arch = "workshop_vn"
+				role = "industrial"
+			var sub_id := "%s_p%d" % [b_id, stamped]
+			var w_tiles: Array[Vector2i] = []
+			for py in range(ly0, ly0 + l_h):
+				for px in range(lx0, lx0 + lw):
+					var edge := (px == lx0 or px == lx0 + lw - 1 or py == ly0 or py == ly0 + l_h - 1)
+					chunk.set_tile(px, py, LAND_KIND.WALL if edge else LAND_KIND.FLOOR)
+					if edge:
+						w_tiles.append(Vector2i(px, py))
+			_place_road_facing_door(chunk, w_tiles, road_tiles, x0, y0, sub_id)
+			chunk.add_entity({
+				"kind": "building", "role": "building", "id": sub_id, "entity_id": sub_id,
+				"name": "", "poi_role": role,
+				"bounds": Rect2i(x0 + lx0, y0 + ly0, lw, l_h),
+				"meta": {"levels": lvs, "inferred_levels": false, "poi_role": role, "btype": "house", "archetype": arch, "roof_rects": [Rect2i(x0 + lx0, y0 + ly0, lw, l_h)]},
+			})
+			HouseGen._furnish_building_interior(chunk, x0, y0, Rect2i(lx0, ly0, lw, l_h), arch, lh, sub_id, lw >= 7 and l_h >= 6)
+			stamped += 1
+	return stamped > 0
+
+
 static func rasterize_massed_building_local(
 	chunk: ChunkData,
 	x0: int,
@@ -742,15 +952,35 @@ static func rasterize_massed_building_local(
 	var centroid := metrics["centroid"] as Vector2
 	var bw := max_v.x - min_v.x
 	var bh := max_v.y - min_v.y
+	var poi_role := String(meta_info.get("role", "residential"))
+	var btype := String(meta_info.get("btype", "yes"))
+	var bname := String(meta_info.get("name", ""))
+	var is_explicit_large := (poi_role != "residential") or (btype in [
+		"hospital", "clinic", "pharmacy", "supermarket", "mall", "retail", "commercial",
+		"industrial", "warehouse", "school", "university", "college", "public", "civic", "government", "military"
+	])
+
+	var road_tiles: Array[Vector2i] = []
+	for y in 64:
+		for x in 64:
+			var ct := chunk.get_tile(x, y)
+			if ct == LAND_KIND.ROAD or ct == LAND_KIND.BRIDGE:
+				road_tiles.append(Vector2i(x, y))
+
+	if not is_explicit_large and poly_area >= 135.0 and (bw > 13.0 or bh > 13.0):
+		if _parcelize_residential_block(chunk, x0, y0, local_pts, min_v, max_v, poly_area, b_id, buf, road_tiles):
+			return
 
 	var interior_mask := PackedByteArray()
 	interior_mask.resize(64 * 64)
 
-	if poly_area < 150.0 or (bw <= 13.0 and bh <= 13.0):
+	if (not is_explicit_large) or poly_area < 150.0 or (bw <= 13.0 and bh <= 13.0):
 		var aspect_w := maxf(1.0, bw)
 		var aspect_h := maxf(1.0, bh)
-		var rw := clampi(roundi(sqrt(maxf(25.0, poly_area) * aspect_w / aspect_h)), 5, maxi(5, roundi(bw)))
-		var rh := clampi(roundi(sqrt(maxf(25.0, poly_area) * aspect_h / aspect_w)), 5, maxi(5, roundi(bh)))
+		var max_w := maxi(5, roundi(bw)) if is_explicit_large else mini(9, maxi(5, roundi(bw)))
+		var max_h := maxi(5, roundi(bh)) if is_explicit_large else mini(9, maxi(5, roundi(bh)))
+		var rw := clampi(roundi(sqrt(maxf(25.0, poly_area) * aspect_w / aspect_h)), 5, max_w)
+		var rh := clampi(roundi(sqrt(maxf(25.0, poly_area) * aspect_h / aspect_w)), 5, max_h)
 		var rx0 := roundi(centroid.x - float(rw) * 0.5)
 		var ry0 := roundi(centroid.y - float(rh) * 0.5)
 		var sx0 := maxi(0, rx0)
@@ -793,23 +1023,41 @@ static func rasterize_massed_building_local(
 								interior_mask[ly * 64 + lx] = 1
 
 	interior_mask = _prune_thin_stubs(interior_mask, local_pts)
+	# Remove any isolated 1-tile stubs so stray wall pillars never spawn
+	for y in 64:
+		for x in 64:
+			if interior_mask[y * 64 + x] == 0:
+				continue
+			var n_cnt := 0
+			if x > 0 and interior_mask[y * 64 + x - 1] != 0: n_cnt += 1
+			if x < 63 and interior_mask[y * 64 + x + 1] != 0: n_cnt += 1
+			if y > 0 and interior_mask[(y - 1) * 64 + x] != 0: n_cnt += 1
+			if y < 63 and interior_mask[(y + 1) * 64 + x] != 0: n_cnt += 1
+			if n_cnt < 2:
+				interior_mask[y * 64 + x] = 0
 
 	var min_bx := 64
 	var min_by := 64
 	var max_bx := -1
 	var max_by := -1
+	var filled_count := 0
 	var wall_tiles: Array[Vector2i] = []
 	for y in 64:
 		for x in 64:
 			if interior_mask[y * 64 + x] == 0:
 				continue
+			filled_count += 1
 			min_bx = mini(min_bx, x)
 			min_by = mini(min_by, y)
 			max_bx = maxi(max_bx, x)
 			max_by = maxi(max_by, y)
-			var is_edge := false
-			if not _mask_or_poly(interior_mask, x - 1, y, local_pts) or not _mask_or_poly(interior_mask, x + 1, y, local_pts) or not _mask_or_poly(interior_mask, x, y - 1, local_pts) or not _mask_or_poly(interior_mask, x, y + 1, local_pts):
-				is_edge = true
+			var is_edge := (
+				x == 0 or x == 63 or y == 0 or y == 63
+				or interior_mask[y * 64 + x - 1] == 0
+				or interior_mask[y * 64 + x + 1] == 0
+				or interior_mask[(y - 1) * 64 + x] == 0
+				or interior_mask[(y + 1) * 64 + x] == 0
+			)
 			if is_edge:
 				chunk.set_tile(x, y, LAND_KIND.WALL)
 				wall_tiles.append(Vector2i(x, y))
@@ -820,20 +1068,26 @@ static func rasterize_massed_building_local(
 		return
 
 	_subdivide_large_building(chunk, min_bx, min_by, max_bx, max_by, x0, y0, b_id)
-
-	var road_tiles: Array[Vector2i] = []
-	for y in 64:
-		for x in 64:
-			var ct := chunk.get_tile(x, y)
-			if ct == LAND_KIND.ROAD or ct == LAND_KIND.BRIDGE:
-				road_tiles.append(Vector2i(x, y))
 	_place_road_facing_door(chunk, wall_tiles, road_tiles, x0, y0, b_id)
 
-	var poi_role := String(meta_info.get("role", "residential"))
-	var btype := String(meta_info.get("btype", "yes"))
-	var bname := String(meta_info.get("name", ""))
-	var levels := clampi(int(meta_info.get("levels", 1)), 1, 5)
+	var bw_i := max_bx - min_bx + 1
+	var bh_i := max_by - min_by + 1
+	var h_seed := absi(b_id.hash())
+	var archetype := _classify_building_archetype(poi_role, btype, bw_i, bh_i, filled_count, h_seed)
+	if archetype == "supermarket_vn":
+		poi_role = "market"
 	var has_levels := bool(meta_info.get("has_levels", false))
+	var levels := clampi(int(meta_info.get("levels", 1)), 1, 5)
+	if not has_levels:
+		if archetype == "townhouse_vn":
+			levels = 2
+		elif archetype == "clinic_vn" and filled_count >= 80:
+			levels = 2
+		elif archetype == "supermarket_vn":
+			levels = 1 if filled_count < 360 else 2
+		else:
+			levels = 1
+	var roof_rects := _decompose_mask_to_rects(interior_mask, min_bx, min_by, max_bx, max_by, x0, y0)
 	chunk.add_entity({
 		"kind": "building",
 		"role": "building",
@@ -841,14 +1095,17 @@ static func rasterize_massed_building_local(
 		"entity_id": b_id,
 		"name": bname,
 		"poi_role": poi_role,
-		"bounds": Rect2i(x0 + min_bx, y0 + min_by, max_bx - min_bx + 1, max_by - min_by + 1),
+		"bounds": Rect2i(x0 + min_bx, y0 + min_by, bw_i, bh_i),
 		"meta": {
 			"levels": levels,
-			"inferred_levels": not has_levels,
+			"inferred_levels": false,
 			"poi_role": poi_role,
 			"btype": btype,
+			"archetype": archetype,
+			"roof_rects": roof_rects,
 		},
 	})
+	HouseGen._furnish_building_interior(chunk, x0, y0, Rect2i(min_bx, min_by, bw_i, bh_i), archetype, h_seed, b_id, false)
 
 
 static func _rasterize_building(chunk: ChunkData, x0: int, y0: int, el: Dictionary, road_buffer: PackedByteArray) -> void:

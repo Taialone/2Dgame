@@ -167,10 +167,20 @@ func _run() -> void:
 	_assert(scene.colonists.size() == 1, "Colonist count remains 1 before player acceptance")
 	_assert(scene.pending_wanderers.has(cand), "Wanderer is held in pending_wanderers")
 
-	# Player accepts wanderer
+	# Player cannot accept wanderer before meeting persuasion conditions
 	scene.accept_wanderer(cand)
-	_assert(scene.colonists.size() == 2, "Colonist count increases to 2 upon player acceptance")
-	_assert(scene.pending_wanderers.is_empty(), "pending_wanderers cleared after acceptance")
+	_assert(scene.colonists.size() == 1 and scene.pending_wanderers.has(cand), "Persuasion requires meeting renown/item conditions before joining")
+
+	# Grant required renown & item and persuade wanderer
+	var req: Dictionary = cand.recruit_requirement
+	scene.pawn.renown = maxi(scene.pawn.renown, int(req.get("renown", 0)))
+	var req_item: String = String(req.get("item_type", ""))
+	var req_cnt: int = int(req.get("item_count", 0))
+	if req_item != "" and req_cnt > 0:
+		scene.sim.spawn_ground_item(req_item, req_cnt, origin + Vector2i(2, 0), 0)
+	scene.accept_wanderer(cand)
+	_assert(scene.colonists.size() == 2, "Colonist count increases to 2 upon conditional persuasion")
+	_assert(scene.pending_wanderers.is_empty(), "pending_wanderers cleared after persuasion")
 
 	print("\n--- ALL TESTS COMPLETED ---")
 	if _failed == 0:

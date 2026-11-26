@@ -5,6 +5,12 @@ extends RefCounted
 ## - Góc trái: Kho dự trữ chung của căn cứ (Colony Resource Ledger: Gỗ, Sắt vụn, Thức ăn, Thuốc).
 ## - Góc dưới: Thanh Architect (Orders / Zones / Structure / Furniture) có thể bấm chuột chọn công cụ.
 
+const Leadership = preload("res://src/colony/pawn/colony_leadership.gd")
+const Equipment = preload("res://src/colony/combat/colony_equipment.gd")
+const Tactics = preload("res://src/colony/combat/colony_tactics.gd")
+const Exploration = preload("res://src/colony/director/colony_exploration.gd")
+const Templates = preload("res://src/colony/building/building_templates.gd")
+
 enum ArchitectCategory {
 	NONE = 0,
 	ORDERS = 1,
@@ -24,19 +30,27 @@ const TOOLS_BY_CATEGORY: Dictionary = {
 	ArchitectCategory.ORDERS: [
 		{"id": "chop_tree", "label": "Chop Trees [C]"},
 		{"id": "deconstruct", "label": "Deconstruct [Del]"},
+		{"id": "scavenge_building", "label": "Scavenge Bldg"},
+		{"id": "adapt_building", "label": "Adapt Bldg"},
+		{"id": "barricade_door", "label": "Barricade (2W)"},
+		{"id": "clear_area", "label": "Clear Area"},
+		{"id": "scout_recon", "label": "Scout Recon [O]"},
 		{"id": "cancel", "label": "Cancel"},
 	],
 	ArchitectCategory.ZONES: [
 		{"id": "zone_stockpile", "label": "Stockpile [P]"},
 		{"id": "zone_growing", "label": "Growing Zone"},
+		{"id": "zone_forestry", "label": "Logging Zone"},
 		{"id": "zone_home", "label": "Home Zone [J]"},
 		{"id": "zone_clear", "label": "Clear Zone"},
 	],
 	ArchitectCategory.STRUCTURE: [
-		{"id": "bp_wood_wall", "label": "Wood Wall [B] (5W)"},
-		{"id": "bp_metal_wall", "label": "Metal Wall (5S)"},
-		{"id": "bp_wood_door", "label": "Wood Door (6W)"},
-		{"id": "bp_wood_floor", "label": "Wood Floor (2W)"},
+		{"id": "tpl_cap4_small", "label": "Small House 4x4"},
+		{"id": "tpl_storage_shed", "label": "Storage 4x3"},
+		{"id": "tpl_workshop", "label": "Workshop 5x4"},
+		{"id": "tpl_vn_family_house", "label": "VN House 5x5"},
+		{"id": "tpl_watchpost", "label": "Watchpost 3x3"},
+		{"id": "tpl_gatehouse", "label": "Gatehouse 5x1"},
 	],
 	ArchitectCategory.FURNITURE: [
 		{"id": "bp_bed", "label": "Bed (8W)"},
@@ -74,11 +88,14 @@ var active_category: int = ArchitectCategory.NONE
 var selected_tool_id: String = ""
 var show_work_tab: bool = false
 var show_factions_tab: bool = false
+var show_tech_tab: bool = false
 var _button_rects: Array[Dictionary] = []
 var _colonist_rects: Array[Dictionary] = []
 var _work_panel_rect := Rect2()
 var _factions_panel_rect := Rect2()
+var _tech_panel_rect := Rect2()
 var _inspect_panel_rect := Rect2()
+var _join_card_rect := Rect2()
 var active_station_tile: Vector2i = Vector2i(2147483647, 2147483647)
 var active_station_floor: int = 0
 var active_station_id: String = ""
@@ -102,15 +119,17 @@ func has_station_bills_open() -> bool:
 
 
 func is_pointer_over_ui(point: Vector2, viewport_size: Vector2) -> bool:
-	if Rect2(16, 16, 610, 185).has_point(point) or Rect2(16, 208, 260, 254).has_point(point):
+	if Rect2(16, 10, 624, 40).has_point(point) or Rect2(16, 54, 610, 148).has_point(point) or Rect2(16, 208, 260, 290).has_point(point):
 		return true
-	if _inspect_panel_rect.has_point(point):
+	if _inspect_panel_rect.has_point(point) or _join_card_rect.has_point(point):
 		return true
 	if Rect2(16.0, viewport_size.y - 62.0, maxf(0.0, viewport_size.x - 32.0), 44.0).has_point(point):
 		return true
 	if show_work_tab and _work_panel_rect.has_point(point):
 		return true
 	if show_factions_tab and _factions_panel_rect.has_point(point):
+		return true
+	if show_tech_tab and _tech_panel_rect.has_point(point):
 		return true
 	if has_station_bills_open() and _bills_panel_rect.has_point(point):
 		return true
@@ -132,7 +151,7 @@ func draw_colonist_bar(
 	if canvas == null or font == null:
 		return
 	_colonist_rects.clear()
-	var left_safe_x := 640.0 if viewport_size.x >= 960.0 else 16.0
+	var left_safe_x := 650.0 if viewport_size.x >= 980.0 else 16.0
 	var avail_w := maxf(240.0, viewport_size.x - 16.0 - left_safe_x)
 	var gap := 6.0
 	var count := maxi(1, colonists.size())
@@ -141,20 +160,36 @@ func draw_colonist_bar(
 	var card_h := 48.0
 	var total_w := float(colonists.size()) * card_w + float(maxi(0, colonists.size() - 1)) * gap
 	var start_x := left_safe_x + maxf(0.0, (avail_w - total_w) * 0.5)
-	var top_y := 14.0
+	var top_y := 10.0
 
 	for i in colonists.size():
 		var pawn := colonists[i]
 		var rect := Rect2(start_x + float(i) * (card_w + gap), top_y, card_w, card_h)
 		var bg := Color(0.08, 0.13, 0.15, 0.92) if pawn.is_selected else Color(0.04, 0.06, 0.07, 0.86)
-		var border := Color("f5d27a") if pawn.is_selected else (Color("e05a47") if pawn.is_drafted else Color(0.55, 0.62, 0.60, 0.55))
+		var border := Color("ffd34d") if pawn.is_leader else (Color("f5d27a") if pawn.is_selected else (Color("e05a47") if pawn.is_drafted else Color(0.55, 0.62, 0.60, 0.55)))
+		var border_w := (2.5 if pawn.is_selected else 2.0) if pawn.is_leader else (1.5 if pawn.is_selected else 1.0)
 		canvas.draw_rect(rect, bg)
-		canvas.draw_rect(rect, border, false, 1.5 if pawn.is_selected else 1.0)
+		canvas.draw_rect(rect, border, false, border_w)
 
 		var swatch := VARIANT_SWATCHES[absi(pawn.palette_variant) % VARIANT_SWATCHES.size()]
 		var avatar_box := Rect2(rect.position + Vector2(5, 6), Vector2(28, 36))
 		canvas.draw_rect(avatar_box, Color(0.11, 0.15, 0.17, 0.95))
 		canvas.draw_rect(avatar_box, swatch, false, 1.0)
+		if pawn.is_leader:
+			var cx := avatar_box.position.x + 6.0
+			var cy := rect.position.y + 4.0
+			var crown := PackedVector2Array([
+				Vector2(cx, cy),
+				Vector2(cx, cy - 5.0),
+				Vector2(cx + 4.0, cy - 2.0),
+				Vector2(cx + 8.0, cy - 6.0),
+				Vector2(cx + 12.0, cy - 2.0),
+				Vector2(cx + 16.0, cy - 5.0),
+				Vector2(cx + 16.0, cy),
+			])
+			canvas.draw_colored_polygon(crown, Color("ffd34d"))
+		elif pawn.in_command_aura:
+			canvas.draw_circle(rect.position + Vector2(card_w - 7.0, 7.0), 3.0, Color("ffd34d"))
 		var v_key := "player_v%d_front_idle.png" % (absi(pawn.palette_variant) % VARIANT_SWATCHES.size())
 		var atex := avatar_textures.get(v_key, avatar_textures.get("player_front_idle.png", null)) as Texture2D
 		if atex != null:
@@ -183,12 +218,58 @@ func draw_colonist_bar(
 		canvas.draw_rect(w_rect, Color(0.22, 0.16, 0.04, 0.92))
 		canvas.draw_rect(w_rect, Color("ffdd66"), false, 1.2)
 		canvas.draw_string(font, Vector2(w_x + 8.0, top_y + 20.0), "+ %s" % w_first.display_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("ffdd66"))
-		canvas.draw_string(font, Vector2(w_x + 8.0, top_y + 36.0), "[Accept]", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("e0dfca"))
+		var can_rec := Leadership.can_recruit(colonists)
+		var badge_txt := "[Cap full]"
+		if can_rec:
+			var req: Dictionary = w_first.recruit_requirement
+			if req.is_empty():
+				badge_txt = "[Persuade]"
+			else:
+				badge_txt = "[%dR + %d %s]" % [int(req.get("renown", 0)), int(req.get("item_count", 0)), String(req.get("item_type", "food"))]
+		canvas.draw_string(font, Vector2(w_x + 8.0, top_y + 36.0), badge_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("e0dfca") if can_rec else Color("97aaa4"))
 		_colonist_rects.append({"rect": w_rect, "is_wanderer": true, "pawn": w_first})
 
 	var speed_label := "PAUSED [Space]" if is_tactical_paused else "SPEED %.0fx [1/2/3]" % sim_time_scale
+	var cmd_lbl := Leadership.get_command_label(colonists)
+	if cmd_lbl != "":
+		speed_label += " · " + cmd_lbl
+	if ("commander_mode" in canvas) and bool(canvas.commander_mode):
+		var ctrl_p: ColonistPawn = canvas.get_direct_controlled_pawn() if canvas.has_method("get_direct_controlled_pawn") else null
+		var lname := ctrl_p.display_name if ctrl_p != null else "Leader"
+		speed_label += " · DIRECT: %s (WASD/LMB/E · ] Switch · L: RTS)" % lname
 	var speed_col := Color("e05a47") if is_tactical_paused else Color("8bd48b")
 	canvas.draw_string(font, Vector2(start_x + maxf(0.0, total_w * 0.5 - 56.0), top_y + card_h + 18.0), speed_label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, speed_col)
+
+
+func _draw_resource_icon(canvas: CanvasItem, kind: String, pos: Vector2) -> void:
+	match kind:
+		"wood":
+			canvas.draw_rect(Rect2(pos + Vector2(1, 3), Vector2(10, 5)), Color("9e6b3b"))
+			canvas.draw_rect(Rect2(pos + Vector2(1, 3), Vector2(3, 5)), Color("d8a962"))
+		"scrap":
+			canvas.draw_circle(pos + Vector2(6, 5.5), 4.5, Color("9bb6c9"))
+			canvas.draw_circle(pos + Vector2(6, 5.5), 1.8, Color("192329"))
+		"food":
+			canvas.draw_circle(pos + Vector2(6, 6), 4.2, Color("7cc966"))
+			canvas.draw_rect(Rect2(pos + Vector2(5, 1), Vector2(2, 3)), Color("5c8d45"))
+		"components":
+			canvas.draw_rect(Rect2(pos + Vector2(2, 2), Vector2(8, 8)), Color("3898a8"))
+			canvas.draw_rect(Rect2(pos + Vector2(4, 4), Vector2(4, 4)), Color("8ff0ff"))
+		"fuel":
+			canvas.draw_rect(Rect2(pos + Vector2(2, 2), Vector2(8, 8)), Color("d96b30"))
+			canvas.draw_rect(Rect2(pos + Vector2(3, 1), Vector2(3, 2)), Color("f5b963"))
+		"medkit":
+			canvas.draw_rect(Rect2(pos + Vector2(1, 2), Vector2(10, 8)), Color("e8edf0"))
+			canvas.draw_rect(Rect2(pos + Vector2(5, 3), Vector2(2, 6)), Color("d94545"))
+			canvas.draw_rect(Rect2(pos + Vector2(3, 5), Vector2(6, 2)), Color("d94545"))
+		"ammo":
+			canvas.draw_rect(Rect2(pos + Vector2(2, 2), Vector2(3, 8)), Color("d9a632"))
+			canvas.draw_rect(Rect2(pos + Vector2(7, 2), Vector2(3, 8)), Color("d9a632"))
+		"cloth":
+			canvas.draw_rect(Rect2(pos + Vector2(2, 2), Vector2(8, 8)), Color("b896d4"))
+			canvas.draw_line(pos + Vector2(2, 6), pos + Vector2(10, 6), Color("e5d4f5"), 1.0)
+		_:
+			canvas.draw_rect(Rect2(pos + Vector2(2, 2), Vector2(8, 8)), Color("ffe066"))
 
 
 func draw_resource_ledger(
@@ -201,32 +282,42 @@ func draw_resource_ledger(
 	if canvas == null or font == null:
 		return
 	var stock := ledger.get("stockpile", {}) as Dictionary
-	var total := ledger.get("total", {}) as Dictionary
 	var used_cap := int(ledger.get("used", 0))
 	var total_cap := int(ledger.get("capacity", 0))
-	var panel := Rect2(16, 208, 260, 126)
-	canvas.draw_rect(panel, Color(0.04, 0.06, 0.07, 0.88))
-	canvas.draw_rect(panel, Color(0.42, 0.72, 0.58, 0.55), false, 1.0)
-	var cap_suffix := " · %d/%d" % [used_cap, total_cap] if total_cap > 0 else ""
-	var hdr_txt: String = "COLONY STOCKPILE%s" % cap_suffix
-	if power_mgr != null:
-		var pwr_str: String = "%d/%dW" % [power_mgr.used_power_w, power_mgr.total_power_w] if power_mgr.grid_powered else "NO PWR"
-		hdr_txt += " · %s" % pwr_str
-	canvas.draw_string(font, Vector2(28, 228), hdr_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("8bd48b") if (power_mgr == null or power_mgr.grid_powered) else Color("f5d27a"))
+	var bar_rect := Rect2(16, 10, 624, 40)
+	canvas.draw_rect(bar_rect, Color(0.04, 0.06, 0.07, 0.92))
+	canvas.draw_rect(bar_rect, Color(0.75, 0.62, 0.34, 0.60), false, 1.2)
 
-	var rows := [
-		["Wood", int(stock.get("wood", 0)), int(total.get("wood", 0)), Color("d8a962")],
-		["Scrap", int(stock.get("scrap", 0)), int(total.get("scrap", 0)), Color("9bb6c9")],
-		["Food / Meals", int(stock.get("food", 0)) + int(stock.get("meal", 0)), int(total.get("food", 0)) + int(total.get("meal", 0)), Color("9ed47b")],
-		["Medkits", int(stock.get("medkit", 0)), int(total.get("medkit", 0)), Color("e88484")],
-		["Pending Jobs", pending_jobs, pending_jobs, Color("f5d27a")],
+	var entries := [
+		["wood", "Wood", int(stock.get("wood", 0)), Color("d8a962")],
+		["scrap", "Scrap", int(stock.get("scrap", 0)), Color("9bb6c9")],
+		["food", "Food", int(stock.get("food", 0)) + int(stock.get("meal", 0)), Color("9ed47b")],
+		["components", "Comp", int(stock.get("components", 0)), Color("63e0e8")],
+		["fuel", "Fuel", int(stock.get("fuel", 0)), Color("f29d4b")],
+		["medkit", "Med", int(stock.get("medkit", 0)), Color("e88484")],
+		["ammo", "Ammo", int(stock.get("ammo", 0)), Color("f0c674")],
+		["cloth", "Cloth", int(stock.get("cloth", 0)), Color("d4b8e8")],
 	]
-	for idx in rows.size():
-		var r: Array = rows[idx]
-		var txt := "%s: %d" % [String(r[0]), int(r[1])]
-		if idx < 4 and int(r[2]) != int(r[1]):
-			txt += " (%d)" % int(r[2])
-		canvas.draw_string(font, Vector2(28, 249 + idx * 18), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, r[3] as Color)
+	var rx := 24.0
+	for item: Array in entries:
+		_draw_resource_icon(canvas, String(item[0]), Vector2(rx, 15.0))
+		var val_str := str(int(item[2]))
+		canvas.draw_string(font, Vector2(rx + 15.0, 25.0), val_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, item[3] as Color)
+		rx += maxf(54.0, 26.0 + font.get_string_size(val_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x)
+
+	var cap_txt := "Stockpile: %d/%d" % [used_cap, total_cap] if total_cap > 0 else "Paint Stockpile [P] to count loot"
+	var pwr_txt := ""
+	if power_mgr != null:
+		pwr_txt = " · %d/%dW" % [power_mgr.used_power_w, power_mgr.total_power_w] if power_mgr.grid_powered else " · NO PWR"
+	var sub_txt := "%s%s · Jobs: %d" % [cap_txt, pwr_txt, pending_jobs]
+	canvas.draw_string(font, Vector2(24.0, 43.0), sub_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("97aaa4") if total_cap > 0 else Color("e6a952"))
+	var map_cnt := int(stock.get("area_map", 0))
+	if map_cnt > 0:
+		var use_map_r := Rect2(548.0, 31.0, 82.0, 16.0)
+		canvas.draw_rect(use_map_r, Color(0.22, 0.24, 0.10, 0.95))
+		canvas.draw_rect(use_map_r, Color("ffe066"), false, 1.0)
+		canvas.draw_string(font, use_map_r.position + Vector2(6.0, 12.0), "Map x%d [M]" % map_cnt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("ffe066"))
+		_button_rects.append({"kind": "use_area_map", "rect": use_map_r})
 
 
 func draw_colonist_needs(
@@ -249,13 +340,13 @@ func draw_colonist_needs(
 
 	if selected_pawn == null:
 		return
-	var extra_rows: int = 1 + (1 if not selected_pawn.injuries.is_empty() else 0) + (1 if not selected_pawn.traits.is_empty() else 0) + mini(3, selected_pawn.mood_reasons.size())
+	var extra_rows: int = 4 + (1 if not selected_pawn.injuries.is_empty() else 0) + (1 if not selected_pawn.traits.is_empty() else 0) + mini(3, selected_pawn.mood_reasons.size())
 	var extra_h: float = float(extra_rows) * 16.0 + (4.0 if extra_rows > 0 else 0.0)
-	var panel := Rect2(16, 340, 260, 122.0 + extra_h)
+	var panel := Rect2(16, 208, 260, 122.0 + extra_h)
 	canvas.draw_rect(panel, Color(0.04, 0.06, 0.07, 0.88))
 	canvas.draw_rect(panel, Color(0.85, 0.68, 0.38, 0.50), false, 1.0)
-	canvas.draw_string(font, Vector2(28, 359), "NEEDS: %s (%s)" % [selected_pawn.display_name, selected_pawn.role_title], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("f5d27a"))
-	canvas.draw_string(font, Vector2(28, 375), "%s · Wealth %.0f" % [time_label, colony_wealth], HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("97aaa4"))
+	canvas.draw_string(font, Vector2(28, 227), "NEEDS: %s (%s)" % [selected_pawn.display_name, selected_pawn.role_title], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("f5d27a"))
+	canvas.draw_string(font, Vector2(28, 243), "%s · Wealth %.0f" % [time_label, colony_wealth], HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("97aaa4"))
 
 	var bars := [
 		["Health", float(selected_pawn.hp) / float(maxi(1, selected_pawn.max_hp)), "%d/%d" % [selected_pawn.hp, selected_pawn.max_hp], Color("8bd48b") if selected_pawn.hp > 45 else Color("e05a47")],
@@ -265,17 +356,35 @@ func draw_colonist_needs(
 	]
 	for idx in bars.size():
 		var b: Array = bars[idx]
-		var y := 392.0 + float(idx) * 18.0
+		var y := 260.0 + float(idx) * 18.0
 		var ratio := clampf(float(b[1]), 0.0, 1.0)
 		var col := b[3] as Color
 		canvas.draw_string(font, Vector2(28, y), String(b[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("e0dfca"))
 		canvas.draw_rect(Rect2(84.0, y - 9.0, 126.0, 8.0), Color(0.12, 0.16, 0.18, 0.95))
 		canvas.draw_rect(Rect2(84.0, y - 9.0, 126.0 * ratio, 8.0), col)
 		canvas.draw_string(font, Vector2(216.0, y), String(b[2]), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, col)
-	var info_y: float = 464.0
-	var carry_str: String = "Carrying: %s (%d/%d)" % [selected_pawn.carrying_item_id.capitalize(), selected_pawn.carrying_count, ColonistPawn.MAX_CARRY_CAPACITY] if selected_pawn.carrying_item_id != "" else "Empty hands (0/%d)" % ColonistPawn.MAX_CARRY_CAPACITY
+	var info_y: float = 332.0
+	var extra_cap := Leadership.get_colony_carry_bonus(canvas.colonists) if ("colonists" in canvas) else 0
+	var carry_cap := selected_pawn.get_carry_capacity(extra_cap)
+	var carry_str: String = "Carrying: %s (%d/%d)" % [selected_pawn.carrying_item_id.capitalize(), selected_pawn.carrying_count, carry_cap] if selected_pawn.carrying_item_id != "" else "Empty hands (0/%d)" % carry_cap
 	var carry_col: Color = Color("d8a962") if selected_pawn.carrying_item_id != "" else Color("97aaa4")
 	canvas.draw_string(font, Vector2(28, info_y), carry_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, carry_col)
+	info_y += 16.0
+	var bag_sum: String = selected_pawn.get_inventory_summary()
+	var bag_txt := "Bag: %s (100/type)" % bag_sum if bag_sum != "" else "Bag: Empty (100/type)"
+	canvas.draw_string(font, Vector2(28, info_y), bag_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("8bd48b") if bag_sum != "" else Color("768684"))
+	info_y += 16.0
+	var loy_txt := "Leader · Loyalty 100%" if selected_pawn.is_leader else ("STRIKE · Loyalty %.0f%%" % selected_pawn.loyalty if selected_pawn.is_on_strike else "Loyalty: %.0f%%" % selected_pawn.loyalty)
+	var loy_col := Color("ffd34d") if selected_pawn.is_leader else (Color("e05a47") if selected_pawn.is_on_strike else Color("8bd48b"))
+	canvas.draw_string(font, Vector2(28, info_y), loy_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, loy_col)
+	info_y += 16.0
+	var w_lbl := String(Equipment.get_weapon(String(selected_pawn.equipment.get("weapon", ""))).get("label", "Unarmed"))
+	var a_lbl := String(Equipment.get_armor(String(selected_pawn.equipment.get("armor", ""))).get("label", "None"))
+	var u_lbl := String(Equipment.get_utility(String(selected_pawn.equipment.get("utility", ""))).get("label", "None"))
+	var eq_txt := "Eq: %s/%s/%s" % [w_lbl.left(7), a_lbl.left(6), u_lbl.left(6)]
+	if selected_pawn.is_drafted:
+		eq_txt += " · %s" % Tactics.STANCE_LABELS[clampi(selected_pawn.combat_stance, 0, 2)]
+	canvas.draw_string(font, Vector2(28, info_y), eq_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("9bb6c9"))
 	info_y += 16.0
 	if not selected_pawn.injuries.is_empty():
 		var inj: Dictionary = selected_pawn.injuries[0]
@@ -303,7 +412,8 @@ func draw_architect_bar(
 	font: Font,
 	viewport_size: Vector2,
 	colonists: Array[ColonistPawn] = [],
-	colony_alert: bool = false
+	colony_alert: bool = false,
+	commander_active: bool = false
 ) -> void:
 	if canvas == null or font == null:
 		return
@@ -362,6 +472,58 @@ func draw_architect_bar(
 	canvas.draw_rect(fac_rect, Color("f5d27a") if show_factions_tab else Color(0.55, 0.65, 0.62, 0.55), false, 1.2)
 	canvas.draw_string(font, fac_rect.position + Vector2(10, 19), "Factions", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("f4f1de"))
 	_button_rects.append({"rect": fac_rect, "kind": "factions_toggle"})
+	x += 92.0 + gap
+
+	var cmd_rect := Rect2(x, bar_y, 114.0, btn_h)
+	canvas.draw_rect(cmd_rect, Color(0.28, 0.22, 0.06, 0.95) if commander_active else Color(0.06, 0.09, 0.10, 0.92))
+	canvas.draw_rect(cmd_rect, Color("ffd34d") if commander_active else Color(0.55, 0.65, 0.62, 0.55), false, 1.2)
+	canvas.draw_string(font, cmd_rect.position + Vector2(10, 19), "RTS Mode [L]" if commander_active else "Direct [L]", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("ffd34d") if commander_active else Color("f4f1de"))
+	_button_rects.append({"rect": cmd_rect, "kind": "commander_toggle"})
+	x += 114.0 + gap
+
+	var tech_rect := Rect2(x, bar_y, 78.0, btn_h)
+	canvas.draw_rect(tech_rect, Color(0.16, 0.22, 0.28, 0.95) if show_tech_tab else Color(0.06, 0.09, 0.10, 0.92))
+	canvas.draw_rect(tech_rect, Color("63e0e8") if show_tech_tab else Color(0.55, 0.65, 0.62, 0.55), false, 1.2)
+	canvas.draw_string(font, tech_rect.position + Vector2(10, 19), "Tech", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("f4f1de"))
+	_button_rects.append({"rect": tech_rect, "kind": "tech_toggle"})
+	x += 78.0 + gap
+
+	var save_rect := Rect2(x, bar_y, 58.0, btn_h)
+	canvas.draw_rect(save_rect, Color(0.06, 0.12, 0.10, 0.92))
+	canvas.draw_rect(save_rect, Color("8bd48b"), false, 1.2)
+	canvas.draw_string(font, save_rect.position + Vector2(10, 19), "Save", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("8bd48b"))
+	_button_rects.append({"rect": save_rect, "kind": "save_game"})
+	x += 58.0 + gap
+
+	var load_rect := Rect2(x, bar_y, 58.0, btn_h)
+	canvas.draw_rect(load_rect, Color(0.06, 0.10, 0.14, 0.92))
+	canvas.draw_rect(load_rect, Color("63e0e8"), false, 1.2)
+	canvas.draw_string(font, load_rect.position + Vector2(10, 19), "Load", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("63e0e8"))
+	_button_rects.append({"rect": load_rect, "kind": "load_game"})
+
+	if any_drafted:
+		var tac_y := bar_y - (68.0 if active_category != ArchitectCategory.NONE else 34.0)
+		var tac_x := 16.0
+		var sel_stance := 1
+		for cp2: ColonistPawn in colonists:
+			if cp2 != null and cp2.is_selected:
+				sel_stance = clampi(cp2.combat_stance, 0, 2)
+				break
+		var cur_form := int(canvas.active_formation) if ("active_formation" in canvas) else 0
+		var tac_btns: Array = [
+			["cycle_stance", "Stance [N]: %s" % Tactics.STANCE_LABELS[sel_stance], 162.0],
+			["cycle_formation", "Form [K]: %s" % Tactics.FORMATION_LABELS[clampi(cur_form, 0, 2)], 136.0],
+			["order_attack_move", "Atk-Move [Z]", 106.0],
+			["order_patrol", "Patrol [Y]", 88.0],
+			["order_hold", "Hold [G]", 80.0],
+		]
+		for tb: Array in tac_btns:
+			var t_rect := Rect2(tac_x, tac_y, float(tb[2]), btn_h)
+			canvas.draw_rect(t_rect, Color(0.16, 0.11, 0.08, 0.92))
+			canvas.draw_rect(t_rect, Color("e6a952"), false, 1.0)
+			canvas.draw_string(font, t_rect.position + Vector2(8, 19), String(tb[1]), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("f5d27a"))
+			_button_rects.append({"rect": t_rect, "kind": String(tb[0])})
+			tac_x += float(tb[2]) + gap
 
 	if active_category != ArchitectCategory.NONE and TOOLS_BY_CATEGORY.has(active_category):
 		var tools: Array = TOOLS_BY_CATEGORY[active_category]
@@ -454,7 +616,7 @@ func draw_station_bills(
 	var st_bills: Array[Dictionary] = bills.get_bills_at_station(active_station_tile, active_station_floor)
 	var recipes: Array[Dictionary] = ProductionBillManager.get_recipes_for_station(active_station_id)
 	var panel_w: float = 360.0
-	var panel_h: float = 76.0 + float(st_bills.size()) * 28.0 + float(recipes.size()) * 26.0
+	var panel_h: float = 72.0 + float(st_bills.size()) * 26.0 + float(recipes.size()) * 22.0
 	var px: float = viewport_size.x - panel_w - 16.0
 	var py: float = 124.0
 	_bills_panel_rect = Rect2(px, py, panel_w, panel_h)
@@ -502,38 +664,42 @@ func draw_station_bills(
 		_button_rects.append({"kind": "bill_mode", "bill_id": bid, "rect": mode_r})
 		_button_rects.append({"kind": "bill_pause", "bill_id": bid, "rect": pause_r})
 		_button_rects.append({"kind": "bill_del", "bill_id": bid, "rect": del_r})
-		row_y += 28.0
+		row_y += 26.0
 
-	row_y += 6.0
+	row_y += 4.0
 	canvas.draw_string(font, Vector2(px + 12.0, row_y + 10.0), "Add Recipe:", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("8bd48b"))
-	row_y += 16.0
+	row_y += 15.0
 	for rec: Dictionary in recipes:
 		var rid: String = String(rec.get("id", ""))
-		var add_r := Rect2(px + 12.0, row_y, panel_w - 24.0, 22.0)
+		var add_r := Rect2(px + 12.0, row_y, panel_w - 24.0, 19.0)
 		canvas.draw_rect(add_r, Color(0.11, 0.16, 0.17, 0.95))
 		canvas.draw_rect(add_r, Color("63e0e8"), false, 1.0)
-		canvas.draw_string(font, add_r.position + Vector2(8.0, 15.0), "+ %s (Maintain 10)" % String(rec.get("label", "")), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("e0dfca"))
+		canvas.draw_string(font, add_r.position + Vector2(8.0, 14.0), "+ %s (Maintain 10)" % String(rec.get("label", "")), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("e0dfca"))
 		_button_rects.append({"kind": "bill_add", "recipe_id": rid, "rect": add_r})
-		row_y += 26.0
+		row_y += 22.0
 
 
 func draw_factions_panel(
 	canvas: CanvasItem,
 	font: Font,
 	viewport_size: Vector2,
-	factions_mgr: FactionExpeditionManager
+	factions_mgr: FactionExpeditionManager,
+	exploration: Exploration = null
 ) -> void:
 	if canvas == null or font == null or factions_mgr == null or not show_factions_tab:
 		_factions_panel_rect = Rect2()
 		return
+	var poi_list: Array[Dictionary] = exploration.get_unlooted_pois() if exploration != null else []
+	var max_pois: int = mini(3, poi_list.size())
 	var panel_w: float = 360.0
-	var panel_h: float = 220.0 + float(factions_mgr.active_expeditions.size()) * 22.0
+	var poi_h: float = (18.0 + float(max_pois) * 24.0) if max_pois > 0 else 0.0
+	var panel_h: float = 224.0 + poi_h + float(factions_mgr.active_expeditions.size() + factions_mgr.active_caravans.size()) * 20.0
 	var px: float = viewport_size.x - panel_w - 16.0
-	var py: float = viewport_size.y - panel_h - 116.0
+	var py: float = maxf(96.0, viewport_size.y - panel_h - 116.0)
 	_factions_panel_rect = Rect2(px, py, panel_w, panel_h)
 	canvas.draw_rect(_factions_panel_rect, Color(0.05, 0.07, 0.09, 0.94))
 	canvas.draw_rect(_factions_panel_rect, Color("f5d27a"), false, 1.4)
-	canvas.draw_string(font, Vector2(px + 12.0, py + 22.0), "FACTIONS & EXPEDITIONS", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("f5d27a"))
+	canvas.draw_string(font, Vector2(px + 12.0, py + 22.0), "FACTIONS, POIS & CARAVANS", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("f5d27a"))
 
 	var y: float = py + 44.0
 	for fid: String in factions_mgr.factions.keys():
@@ -558,10 +724,122 @@ func draw_factions_panel(
 		canvas.draw_string(font, r_box.position + Vector2(8.0, 15.0), String(pair[1]), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("f4f1de"))
 		_button_rects.append({"kind": String(pair[2]), "rect": r_box})
 
-	var ey: float = y + 114.0
+	var ey: float = y + 112.0
+	if max_pois > 0:
+		canvas.draw_string(font, Vector2(px + 12.0, ey + 10.0), "Discovered POIs (Send Caravan):", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("ffe066"))
+		ey += 16.0
+		for pi in max_pois:
+			var poi: Dictionary = poi_list[pi]
+			var role: String = String(poi.get("poi_role", "residential"))
+			var tag: String = Exploration.get_poi_short_tag(role)
+			var pname: String = String(poi.get("name", tag)).left(20)
+			var r_poi := Rect2(px + 12.0, ey, panel_w - 24.0, 21.0)
+			canvas.draw_rect(r_poi, Color(0.12, 0.18, 0.14, 0.95))
+			canvas.draw_rect(r_poi, Exploration.get_poi_color(role), false, 1.0)
+			canvas.draw_string(font, r_poi.position + Vector2(8.0, 14.0), "Caravan: [%s] %s" % [tag, pname], HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("f4f1de"))
+			_button_rects.append({"kind": "caravan_poi", "poi_id": String(poi.get("building_id", "")), "rect": r_poi})
+			ey += 24.0
+
 	for exp_rec: Dictionary in factions_mgr.active_expeditions:
-		canvas.draw_string(font, Vector2(px + 12.0, ey), "Active: %s (%.0fs)" % [String(exp_rec.get("mission_id", "")), float(exp_rec.get("remaining_sec", 0.0))], HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("8bd48b"))
+		canvas.draw_string(font, Vector2(px + 12.0, ey + 8.0), "Active Exp: %s (%.0fs)" % [String(exp_rec.get("mission_id", "")), float(exp_rec.get("remaining_sec", 0.0))], HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("8bd48b"))
 		ey += 20.0
+	for car_rec: Dictionary in factions_mgr.active_caravans:
+		canvas.draw_string(font, Vector2(px + 12.0, ey + 8.0), "Caravan: %s (%s)" % [String(car_rec.get("poi_name", "POI")).left(18), String(car_rec.get("phase", ""))], HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("63e0e8"))
+		ey += 20.0
+
+
+func draw_tech_panel(
+	canvas: CanvasItem,
+	font: Font,
+	viewport_size: Vector2,
+	power_mgr: PowerResearchManager,
+	colonists: Array[ColonistPawn]
+) -> void:
+	if canvas == null or font == null or power_mgr == null or not show_tech_tab:
+		_tech_panel_rect = Rect2()
+		return
+	var leader := Leadership.find_leader(colonists)
+	var sp := Leadership.available_skill_points(leader)
+	var tech_keys: Array = PowerResearchManager.TECHS.keys()
+	var panel_w := 430.0
+	var panel_h := 96.0 + float(Leadership.LEADER_SKILLS.size()) * 24.0 + float(tech_keys.size()) * 26.0
+	var px := viewport_size.x - panel_w - 16.0
+	var py := 118.0
+	_tech_panel_rect = Rect2(px, py, panel_w, panel_h)
+	canvas.draw_rect(_tech_panel_rect, Color(0.05, 0.07, 0.09, 0.95))
+	canvas.draw_rect(_tech_panel_rect, Color("63e0e8"), false, 1.4)
+	canvas.draw_string(font, Vector2(px + 12.0, py + 22.0), "LEADER SKILLS (SP: %d) & SPECIALIST TECH" % sp, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("ffd34d"))
+
+	var y := py + 38.0
+	for sk_id: String in Leadership.LEADER_SKILLS.keys():
+		var sk: Dictionary = Leadership.LEADER_SKILLS[sk_id] as Dictionary
+		var owned := leader != null and bool(leader.leader_skills.get(sk_id, false))
+		var can_up := Leadership.can_unlock_leader_skill(leader, sk_id)
+		var r_sk := Rect2(px + 12.0, y, panel_w - 24.0, 21.0)
+		canvas.draw_rect(r_sk, Color(0.14, 0.24, 0.16, 0.95) if owned else (Color(0.16, 0.20, 0.12, 0.95) if can_up else Color(0.09, 0.12, 0.14, 0.95)))
+		canvas.draw_rect(r_sk, Color("8bd48b") if owned else (Color("ffd34d") if can_up else Color(0.35, 0.42, 0.44)), false, 1.0)
+		var tag := "[OWNED]" if owned else ("[UNLOCK]" if can_up else "[15R/SP]")
+		canvas.draw_string(font, r_sk.position + Vector2(8.0, 15.0), "%s · %s %s" % [String(sk["label"]), String(sk["desc"]), tag], HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("f4f1de"))
+		_button_rects.append({"kind": "unlock_leader_skill", "skill_id": sk_id, "rect": r_sk})
+		y += 24.0
+
+	y += 10.0
+	canvas.draw_string(font, Vector2(px + 12.0, y + 10.0), "Specialist Research:", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("63e0e8"))
+	y += 18.0
+	for tid: String in tech_keys:
+		var t_rec: Dictionary = PowerResearchManager.TECHS[tid] as Dictionary
+		var unlocked := power_mgr.is_tech_unlocked(tid)
+		var is_act := power_mgr.active_research_id == tid
+		var chk := power_mgr.can_research_tech(tid, colonists)
+		var r_t := Rect2(px + 12.0, y, panel_w - 24.0, 22.0)
+		canvas.draw_rect(r_t, Color(0.12, 0.25, 0.16, 0.95) if unlocked else (Color(0.16, 0.24, 0.30, 0.95) if is_act else Color(0.09, 0.12, 0.14, 0.95)))
+		canvas.draw_rect(r_t, Color("8bd48b") if unlocked else (Color("63e0e8") if is_act else Color(0.42, 0.52, 0.54)), false, 1.0)
+		var st_str := "UNLOCKED" if unlocked else ("ACTIVE %.0f%%" % (power_mgr.get_research_ratio() * 100.0) if is_act else ("READY" if bool(chk.get("ok", false)) else String(chk.get("reason", "Locked"))))
+		canvas.draw_string(font, r_t.position + Vector2(8.0, 15.0), "%s · %s" % [String(t_rec["label"]), st_str], HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("f4f1de"))
+		_button_rects.append({"kind": "select_research", "tech_id": tid, "rect": r_t})
+		y += 26.0
+
+
+func draw_join_request_notification(
+	canvas: CanvasItem,
+	font: Font,
+	vp: Vector2,
+	pending_wanderers: Array,
+	colonists: Array
+) -> void:
+	if canvas == null or font == null or pending_wanderers.is_empty():
+		_join_card_rect = Rect2()
+		return
+	var cand := pending_wanderers[0] as ColonistPawn
+	if cand == null:
+		_join_card_rect = Rect2()
+		return
+	var card_w := 312.0
+	var card_h := 102.0
+	_join_card_rect = Rect2(vp.x - card_w - 16.0, 96.0, card_w, card_h)
+	canvas.draw_rect(_join_card_rect, Color(0.05, 0.08, 0.10, 0.94))
+	canvas.draw_rect(_join_card_rect, Color("ffd34d"), false, 1.5)
+	canvas.draw_string(font, _join_card_rect.position + Vector2(12, 20), "SURVIVOR DISCOVERED · JOIN REQUEST", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("ffd34d"))
+	var info := "%s (%s)" % [cand.display_name, cand.role_title]
+	canvas.draw_string(font, _join_card_rect.position + Vector2(12, 39), info, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("f4f1de"))
+	var req := cand.recruit_requirement
+	var req_txt := "Free to join" if req.is_empty() else "Needs %d Renown + %d %s" % [int(req.get("renown", 0)), int(req.get("item_count", 0)), String(req.get("item_type", "food"))]
+	var can_rec := Leadership.can_recruit(colonists)
+	if not can_rec:
+		req_txt = "Command Cap full (earn Renown)"
+	canvas.draw_string(font, _join_card_rect.position + Vector2(12, 56), req_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("c7dec5") if can_rec else Color("e05a47"))
+
+	var acc_r := Rect2(_join_card_rect.position + Vector2(12, 68), Vector2(136, 24))
+	canvas.draw_rect(acc_r, Color(0.14, 0.28, 0.16, 0.95) if can_rec else Color(0.14, 0.16, 0.18, 0.90))
+	canvas.draw_rect(acc_r, Color("8bd48b") if can_rec else Color(0.45, 0.50, 0.52), false, 1.1)
+	canvas.draw_string(font, acc_r.position + Vector2(44, 16), "Accept", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("8bd48b") if can_rec else Color("97aaa4"))
+	_button_rects.append({"kind": "accept_wanderer_card", "pawn": cand, "rect": acc_r})
+
+	var dec_r := Rect2(_join_card_rect.position + Vector2(162, 68), Vector2(136, 24))
+	canvas.draw_rect(dec_r, Color(0.28, 0.10, 0.10, 0.95))
+	canvas.draw_rect(dec_r, Color("e05a47"), false, 1.1)
+	canvas.draw_string(font, dec_r.position + Vector2(42, 16), "Decline", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("e05a47"))
+	_button_rects.append({"kind": "decline_wanderer_card", "pawn": cand, "rect": dec_r})
 
 
 func handle_click(
@@ -588,6 +866,8 @@ func handle_click(
 				return {"handled": true, "tool": selected_tool_id, "work_tab_toggled": true}
 			if bkind == "draft_toggle":
 				return {"handled": true, "tool": selected_tool_id, "draft_toggle": true}
+			if bkind == "commander_toggle":
+				return {"handled": true, "tool": selected_tool_id, "commander_toggle": true}
 			if bkind == "cancel_tool":
 				selected_tool_id = ""
 				return {"handled": true, "tool": ""}
@@ -598,8 +878,37 @@ func handle_click(
 			if bkind == "factions_toggle":
 				show_factions_tab = not show_factions_tab
 				return {"handled": true, "tool": selected_tool_id, "factions_toggled": true}
+			if bkind == "tech_toggle":
+				show_tech_tab = not show_tech_tab
+				return {"handled": true, "tool": selected_tool_id, "tech_toggled": true}
+			if bkind == "save_game":
+				return {"handled": true, "tool": selected_tool_id, "save_game": true}
+			if bkind == "load_game":
+				return {"handled": true, "tool": selected_tool_id, "load_game": true}
+			if bkind == "unlock_leader_skill":
+				return {"handled": true, "tool": selected_tool_id, "unlock_leader_skill": String(b.get("skill_id", ""))}
+			if bkind == "select_research":
+				return {"handled": true, "tool": selected_tool_id, "select_research": String(b.get("tech_id", ""))}
+			if bkind == "accept_wanderer_card":
+				return {"handled": true, "tool": selected_tool_id, "accept_wanderer": b.get("pawn")}
+			if bkind == "decline_wanderer_card":
+				return {"handled": true, "tool": selected_tool_id, "decline_wanderer": b.get("pawn")}
+			if bkind == "cycle_stance":
+				return {"handled": true, "tool": selected_tool_id, "cycle_stance": true}
+			if bkind == "cycle_formation":
+				return {"handled": true, "tool": selected_tool_id, "cycle_formation": true}
+			if bkind == "order_hold":
+				return {"handled": true, "tool": selected_tool_id, "order_hold": true}
+			if bkind == "order_attack_move":
+				return {"handled": true, "tool": selected_tool_id, "order_attack_move": true}
+			if bkind == "order_patrol":
+				return {"handled": true, "tool": selected_tool_id, "order_patrol": true}
 			if bkind.begins_with("faction_trade_") or bkind.begins_with("exp_"):
 				return {"handled": true, "tool": selected_tool_id, "faction_action": bkind}
+			if bkind == "use_area_map":
+				return {"handled": true, "tool": selected_tool_id, "use_area_map": true}
+			if bkind == "caravan_poi":
+				return {"handled": true, "tool": selected_tool_id, "caravan_poi": String(b.get("poi_id", ""))}
 			if bkind == "bill_close":
 				close_station_bills()
 				return {"handled": true, "tool": selected_tool_id, "bill_updated": true}

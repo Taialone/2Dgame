@@ -1,0 +1,31 @@
+{
+  "tool": "@pebbly/aseprite-ai-artist",
+  "version": "0.8.3",
+  "reports": [
+    {
+      "name": "survivor_front",
+      "findings": [],
+      "sprite": "survivor_front.aseprite"
+    },
+    {
+      "name": "survivor_back",
+      "findings": [],
+      "sprite": "survivor_back.aseprite"
+    },
+    {
+      "name": "survivor_side",
+      "findings": [],
+      "sprite": "survivor_side.aseprite"
+    },
+    {
+      "name": "survivor_lineup",
+      "findings": [],
+      "sprite": "survivor_lineup.aseprite"
+    },
+    {
+      "name": "street_house_sample",
+      "findings": [],
+      "sprite": "street_house_sample.aseprite"
+    }
+  ]
+}

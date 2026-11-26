@@ -1,6 +1,54 @@
 # Tích hợp AI & Môi trường Kiểm chứng (Godot 4.7.2)
 
-Cập nhật: 2026-11-13 (Asia/Saigon).
+Cập nhật: 2026-11-26 (Asia/Saigon).
+
+### Chia lô OSM, Lục soát Container & Mốc Phát triển — 2026-11-26
+
+- Thêm `tests/colony_scavenge_progression_test.gd` kiểm chứng chia lô khối dân cư OSM lớn thành nhiều nhà `<=10m` có nội thất, `ContainerInspector`, lục soát `[E]` và `ColonyProgression` Tier 1→2 + Save/Load.
+- Chạy **31/31** bộ test `--headless` (`TOTAL=31 FAILED=0`), `tools/capture_art_preview.gd` và `tools/capture_colony_controls.gd`.
+
+### Cải thiện Đa dạng Nhà cửa & Nội thất — 2026-11-26
+
+- Sinh thêm `assets/pixel/tiles/interior_props_2x.png` (`384×80`) qua `tools/generate_pixel_world_2x.py`.
+- Thêm `tests/building_variety_interior_test.gd` kiểm chứng phân rã `roof_rects` cho nhà OSM chữ L, phân loại `supermarket_vn`, 6 mẫu nhà 1–2 tầng và nội thất không chặn cửa.
+- Chạy **30/30** bộ test `--headless` (`TOTAL=30 FAILED=0`) và capture OpenGL `tools/capture_art_preview.gd` + `tools/capture_colony_controls.gd`.
+
+### Đồng bộ Mỹ thuật Pixel 2× (Gói A + B + C) — 2026-11-26
+
+- Sinh bộ atlas pixel 2× thống nhất bằng `.venv/Scripts/python.exe tools/generate_pixel_world_2x.py`: `world_iso_atlas.png` (`640×160`), `world_scenery.png` (`384×256`), `colony_iso_atlas.png` (`512×160`) và `colony_structures_extra.png` (`384×80`).
+- Kiểm chứng: **29/29** bộ test `--headless` (`TOTAL=29 FAILED=0`), `tools/capture_art_preview.gd` (`PASS: art OpenGL captures: 6 colonists, 4 rotations, auto cutaway, closed roof and fractional zoom`) và `tools/capture_colony_controls.gd` (`Controls OpenGL PASS: five walls built through normal jobs`). Đã xem ảnh OpenGL `previews/art-colony-roof.png`, `art-colony-rotation-0.png`, `art-colony-rotation-2.png` và `.integration/controls_built_and_route.png`.
+
+### Kiểm chứng 4 trụ cột gameplay mới — 2026-11-26
+
+- Thêm `tests/colony_four_pillars_test.gd` kiểm chứng trọn vẹn 4 trụ cột: cải tạo tòa nhà bằng `BuildingAdapter` + lưu/tải `entity_deltas`, gia cố cửa `barricade_door_at` (`+180 HP`, đóng cửa, phát `noise_ripples`), nhãn `status_hint` khi thiếu vật liệu + lệnh `clear_area`, và chuyển người điều khiển trực tiếp (`]` / `cycle_direct_control_pawn`) + tự động cất đồ vào kho (`try_auto_dropoff_inventory`).
+- Chạy toàn bộ **29 bộ test `--headless`** (`tests/*_test.gd`): `TOTAL=29 FAILED=0`, exit code `0`.
+- Chạy capture OpenGL thật trên GTX 1650: `tools/capture_colony_controls.gd` → `Controls OpenGL PASS: five walls built through normal jobs`; kiểm tra ảnh `.integration/controls_built_and_route.png` hiển thị HUD, minimap và công trình sạch.
+
+### Đã tích hợp nhân vật pixel vào game — 2026-11-26
+
+- Thay đủ 81 PNG runtime tại `assets/pixel/actors/`: 54 ảnh cho 6 bảng màu survivor, 9 tên fallback `player_*`, 18 ảnh cho 3 bảng màu zombie. Giữ canvas `64×88`, chân tại `y=80`, ba hướng `front/back/side` và hợp đồng tên file của renderer. Survivor có idle + hai tư thế đi bộ; zombie có hai tư thế đi bộ. Không sửa logic điều khiển hoặc renderer gameplay trong lần thay nhân vật này.
+- Dùng `aseprite-ai-artist 0.8.3` để vẽ grid và xuất toàn bộ ảnh; 9 nguồn có frames/tags lưu tại `tools/aseprite_sources/pixel_direction/runtime/`. Tái tạo bằng `node tools/aseprite/draw_pixel_style_sample.mjs --export-actors` hoặc `.venv/Scripts/python.exe tools/generate_pixel_assets.py --actors-only`. Generator ưu tiên bộ pixel mới. Các nguồn `*_gritty_*.aseprite` là lịch sử; chạy riêng `import_gritty_actors.lua` sẽ thay lại ảnh runtime bằng phong cách cũ.
+- Kiểm chứng: Godot import exit 0; `world_m3_test.gd`, `world_m6_test.gd`, `colony_mouse_control_test.gd` đều exit 0. Chạy lại generator qua lệnh Python: cả 81 PNG giữ nguyên SHA-256. Aseprite `layers/animation/export_readiness` không có error/warning; chỉ note thời lượng frame đồng đều, phù hợp chu kỳ hai khung hiện có. Báo cáo: `previews/pixel_direction/runtime-validation.json`.
+- Capture OpenGL thật trên GTX 1650: `tools/capture_art_preview.gd -- --pixel-actors`, 6 survivor + 3 zombie ở đường trống, bốn góc quay, hai tư thế đi bộ và zoom `0.75/1.25/2.5`. Đã xem ảnh và xác nhận hai ảnh walk khác nhau. Ảnh: `previews/pixel_direction/art-colony-rotation-0.png`, `art-walk-0.png`, `art-walk-1.png`; log `.integration/pixel-actors-*.log`. Capture báo lỗi đọc certificate store Windows nhưng hoàn tất; không dùng ảnh headless để kết luận render.
+- Bản sao ảnh trước khi thay ở `.integration/actors-before-pixel-20261126/`. Mẫu nhà `street_house_sample.png` vẫn chỉ là mẫu độc lập; lần này chỉ đưa nhân vật mới vào game. Các màu dùng cùng vóc dáng; hoạt ảnh vẫn hai khung theo renderer hiện có.
+
+### Mẫu định hướng pixel art theo ảnh tham chiếu — 2026-11-26
+
+- Người dùng yêu cầu nhân vật và nhà có nét pixel rõ, tham chiếu nhân vật áo xanh/tím; sử dụng `aseprite-ai-artist` để vẽ. Đây là hướng mỹ thuật mới, thay cho định hướng texture bán hiện thực của lượt 2026-11-22.
+- Mẫu được vẽ trực tiếp bằng `@pebbly/aseprite-ai-artist 0.8.3` qua `HeadlessClient`, `draw.batch`, grid compiler và Aseprite portable; không dùng ảnh sinh AI cho mẫu này. Tái tạo: `node tools/aseprite/draw_pixel_style_sample.mjs`. Package mặc định lấy từ `%APPDATA%/npm/node_modules/@pebbly/aseprite-ai-artist`; có thể chỉ định `ASEPRITE_ARTIST_ROOT`.
+- Nguồn: `tools/aseprite_sources/pixel_direction/` (5 file `.aseprite`); ảnh xem trước: `previews/pixel_direction/survivor_lineup.png`, `street_house_sample.png`. Ba sprite người xuất `64×88`, vẽ từ lưới pixel phóng nguyên 2×; ảnh minh họa nhà có layer tường, mái và người/đạo cụ riêng.
+- Đã kiểm tra trực quan hai ảnh và chạy `validate.run` (`layers`, `export_readiness`) trên 5 nguồn, không có findings; kết quả tại `previews/pixel_direction/validation.json`. Khi tạo lần đầu, đây là mẫu tĩnh chưa tích hợp; nhân vật đã được tích hợp ở bước tiếp theo ghi phía trên. Mái dốc trong ảnh mẫu không đồng nghĩa game đã hỗ trợ mái dốc.
+
+### Kiểm chứng mỹ thuật u tối / thực tế — 2026-11-22
+
+- **Chỉnh lại nhà theo phản hồi về lệch phong cách:** bỏ các mảng tô phẳng của lượt đầu, dùng ảnh vật liệu do Imagegen tạo với `survivor_gritty_master.png` làm tham chiếu. Nguồn/prompt: `tools/art_sources/building_materials_master.png`, `building_prompt.json`; Lua chiếu vật liệu vữa bong/gạch lộ, cửa gỗ/kính có hốc tối và tôn cũ lên các mặt isometric, giữ hướng gân tôn song song khi ghép tile. Hai mặt nhà có độ sáng khác nhau; xuất cùng tên PNG và nguồn Aseprite như trước. Không đổi renderer/gameplay hay sprite nhân vật. Lượt này chạy lại **M3 + M5: exit 0**, xuất lặp lại **0 pixel thay đổi**, kiểm chứng OpenGL 4 góc quay, ẩn mái, mái kín và zoom `0.75/1.25/2.0`. So sánh lượt đầu/lượt sửa: `previews/building-style-v2-comparison.png`; log `.integration/building-v2-*.log`. Hình học vẫn là nhà mô-đun mái phẳng; vật liệu tôn không đồng nghĩa đã thêm mái dốc.
+
+- Nguồn nhân vật mới được tạo bằng **Imagegen tích hợp**, sau đó chuẩn hóa/xuất bằng Aseprite `1.3.18.6`: 63 PNG survivor (6 bảng màu + tên dự phòng), 18 PNG zombie, tất cả `64×88`, chân tại `y=80`. Giữ nguyên tên file và hợp đồng renderer. Ảnh gốc/prompt ở `tools/art_sources/`, nguồn có layer bóng riêng và animation tag ở `tools/aseprite_sources/*_gritty_v*.aseprite`.
+- Nhà: `world_iso_atlas.png` vẫn `640×160`, `world_scenery.png` vẫn `384×256`. Tường vữa cũ, cửa/kính tối và mái liền mạch; bỏ đồ trang trí lặp trên mỗi ô mái. Cây, nền và các ô atlas không liên quan được giữ nguyên. Nguồn chỉnh sửa: `world_iso_atlas_gritty.aseprite`, `world_scenery_gritty.aseprite`.
+- Tái tạo từ thư mục project: `tools/aseprite/aseprite.exe --batch --script tools/aseprite/import_gritty_actors.lua` và `tools/aseprite/aseprite.exe --batch --script tools/aseprite/improve_buildings.lua`. Các generator cũ đã ưu tiên nguồn mới. Tái chạy nhân vật cho kết quả byte-identical cả 81 PNG; nhà cho kết quả pixel-identical và có assertion bảo vệ ô không liên quan.
+- [Aseprite AI Artist](https://github.com/with-pebbly/aseprite-ai-artist) `0.8.3` đã có cục bộ; kiểm tra qua `HeadlessClient`, readiness thành công, đọc 4 nguồn đại diện và chạy `layers`, `animation`, `export_readiness`. Không có lỗi/warning cản xuất; chỉ note thời lượng frame đều và layer tham chiếu nhà ẩn. Báo cáo tại `.integration/art-aseprite-validation.json`. Không thay cấu hình MCP toàn máy.
+- **M1–M7 đều exit 0** sau thay ảnh. Đã chụp renderer OpenGL thật trên GTX 1650 bằng `tools/capture_m3_preview.gd` và `tools/capture_art_preview.gd`: sáu colonist, bốn góc quay, Auto Roof Cutaway và mái đóng. Ảnh: `previews/art-colony-rotation-0.png`, `previews/art-colony-roof.png`, `previews/building-art-comparison.png`. Log trong `.integration/art-*.log`.
+- Giới hạn: giữ gait hai frame, các survivor dùng chung vóc dáng/đồ đeo với màu khác nhau; chưa thêm mái dốc/đạo cụ riêng cho từng tòa nhà. Sandbox báo không đọc được certificate store Windows và không ghi được editor settings/log mặc định; các test, import tài nguyên và capture vẫn hoàn tất. Đây là cập nhật mỹ thuật, không phải mốc gameplay mới.
 
 ## 1. Cấu hình Công cụ, Plugin & Môi trường
 
@@ -57,14 +105,14 @@ Cập nhật: 2026-11-13 (Asia/Saigon).
   - Chu trình Đói/Ngủ/Tinh thần/Máu (`colony_needs.gd`), vùng trồng trọt `GROWING` (`PLANT_CROP` / `HARVEST_CROP`), chu kỳ Ngày/Đêm + đèn `lamp`, sự kiện `ZOMBIE_RAID` (`K`), bẫy `spike_trap`, cover `sandbag`, zombie phá cửa/tường và chiến đấu tầm xa/cận chiến (`colony_combat_resolver.gd`).
 
 - **Mốc 7+ · Ưu tiên 1–6 (Hoàn tất 6 hệ thống Colony nâng cao)**:
-  - `ProductionBillManager` (`production_bill_manager.gd`): Công thức chế tạo trên `workbench` (`cook_meal`, `craft_medkit`, `smelt_scrap`) với 3 chế độ lệnh (`Do X`, `Maintain`, `Forever`), tự động lấy nguyên liệu khi kho thiếu so với ngưỡng (ví dụ duy trì 10 suất `meal`), ưu tiên ăn `meal` (+50 Đói, +12 Tinh thần) trong `ColonyNeeds` và bảng **Workbench Bills** trên `ColonyHud`.
+  - `ProductionBillManager` (`production_bill_manager.gd`): Công thức chế tạo hiện đại trên `workbench` (`cook_meal`, `craft_medkit`, `craft_medkit_pro`, `craft_ammo`, `craft_bow`, `craft_cloth_vest`, `craft_toolkit`, `craft_backpack` — đã bỏ `smelt_scrap`) với 3 chế độ lệnh (`Do X`, `Maintain`, `Forever`), tự động lấy nguyên liệu khi kho thiếu so với ngưỡng và ưu tiên ăn `meal` (+50 Đói, +12 Tinh thần) trong `ColonyNeeds`.
   - **Y tế & Cứu thương**: Chấn thương chân/thân (`injuries` làm chậm tốc độ di chuyển/khuân vác và hồi theo ngày), đồng đội tự khiêng người gục về giường (`CARRY_TO_BED`), bác sĩ lấy `medkit` điều trị (`TEND_PATIENT`), hồi máu và đánh thức người gục.
   - `ColonyPsychology` (`colony_psychology.gd`): Tính cách (`Optimist`, `Hard Worker`, `Night Owl`, `Compassionate`, `Nervous`), ký ức tâm trạng (`Slept outdoors`, `Ate cooked meal`, `Treated ally`), quan hệ giữa các thành viên (`Friend / Close Friend`) và giải thích lý do vui/buồn ngay trên bảng **NEEDS**.
   - `ColonySchedule` (`colony_schedule.gd`): Lịch 24 giờ (`WORK`, `SLEEP`, `RECREATION`), vùng giới hạn (`UNRESTRICTED`, `HOME_ONLY`, `INDOORS_ONLY`), bộ lọc vật phẩm từng ô `Stockpile` (`ZoneManager.set_stockpile_filter`) và chế độ báo động **Alert: ON** giữ dân thường trú ẩn trong nhà trong khi đội phòng thủ (`is_defender` / `Draft`) vẫn hoạt động ngoài trời.
   - `PowerResearchManager` (`power_research_manager.gd`): Nghiên cứu tại `Workbench` (`RESEARCH`) mở khóa `Generator` và `Fridge`, máy phát chạy nhiên liệu gỗ (`REFUEL_GENERATOR`), tủ lạnh bảo quản thực phẩm chống hỏng và cảnh báo mất điện khi hết nhiên liệu.
   - `FactionExpeditionManager` (`faction_expedition_manager.gd`): 3 phe phái lân cận (`Trạm Y Tế Thủ Đức`, `Chợ Nông Sản ĐHQG`, `Xưởng Cơ Khí`), giao thương đổi vật phẩm và cử đội thám hiểm (`medical_run`, `supply_scavenge`, `trade_caravan`) làm giảm tạm thời lực lượng phòng thủ căn cứ cho đến khi trở về.
 
-### 3.3. Bộ Test Tự động (Headless CLI — Tất cả đạt `exit code 0`)
+### 3.3. Bộ Test Tự động (Headless CLI — 28/28 đạt `exit code 0`)
 
 Chạy bằng `Godot_v4.7.2-stable_win64_console.exe --headless --path . --script <test_path>`:
 1. `tests/world_m1_test.gd` — `WorldPosition`, `FloatingOrigin`, va chạm & lưu delta `128×128 m`.
@@ -74,17 +122,29 @@ Chạy bằng `Godot_v4.7.2-stable_win64_console.exe --headless --path . --scrip
 5. `tests/world_m5_test.gd` — `ChunkDelta` v2, Architect UI, chặt cây/khuân vác/xây phòng kín & cập nhật mái/collider.
 6. `tests/world_m6_test.gd` — Biến thể sprite, giải cứu Survivor, thanh Colonist Bar đa nhân vật & bảng Work Priorities.
 7. `tests/world_m7_test.gd` — Needs (ăn/ngủ), trồng trọt, Zombie Raid, bẫy chông, phá tường & phòng thủ Draft.
-8. `tests/world_vietnam_test.gd` — 80 điểm spawn toàn cầu, GPS Google Maps, zoom bản đồ chiến lược, nhà phố `vn_rowhouse_` & xe cộ.
+8. `tests/world_vietnam_test.gd` — 80 điểm spawn toàn cầu, GPS Google Maps, giới hạn zoom `[0.50, 2.50]`, minimap góc phải dưới, nhà phố `vn_rowhouse_` & tắt xe cộ.
 9. `tests/world_global_osm_test.gd` — Gói `global_land.bin`, hệ chiếu `GLOBAL_MERCATOR`, parse/cache/rasterize OSM theo yêu cầu (`OsmOnDemandStreamer`) & xác nhận đã gỡ bỏ gói UIT.
-9. `tests/colony_controls_test.gd` — Ưu tiên việc, chọn nguyên liệu có đường tới, tránh kẹt công trình, hủy hoàn gỗ, kéo vẽ tường/sàn & tránh góc tường.
-10. `tests/colony_navigation_test.gd` — Tối ưu đường đi ngắn nhất, làm mượt tuyến thẳng, chọn phía làm việc & DDA ghim chunk.
-11. `tests/colony_crafting_test.gd` — Nấu ăn & chế tạo lặp (`Maintain 10 meals`, nấu bù khi còn 9, `Do X` medkit, dinh dưỡng `meal` & serialize bill).
-12. `tests/colony_medical_test.gd` — Khiêng người gục về giường (`CARRY_TO_BED`), bác sĩ dùng `medkit` điều trị (`TEND_PATIENT`), làm chậm do vết thương ở chân & hồi phục theo ngày.
-13. `tests/colony_psychology_test.gd` — Tính cách, quan hệ xã hội, ký ức tâm trạng (`Slept outdoors`, `Friend injured`) & serialize.
-14. `tests/colony_schedule_test.gd` — Bộ lọc từng kho `Stockpile`, lịch 24h (`SLEEP`/`RECREATION`), chế độ báo động giữ dân thường trong nhà & đội phòng thủ.
-15. `tests/colony_power_test.gd` — Nghiên cứu mở khóa thiết bị, lưới điện `Generator`/`Fridge`, hỏng thực phẩm khi mất điện & tiếp nhiên liệu gỗ.
-16. `tests/colony_factions_test.gd` — Phe phái lân cận, giao thương, cử đội thám hiểm giảm quân số phòng thủ & nhận chiến lợi phẩm khi trở về.
-17. `tests/colony_wood_cycle_test.gd` — Chu trình Chặt cây UI → Gỗ rơi → Khuân vác tải trọng 25 → Kho khởi đầu 100 & Hòm chứa 50 → Duyệt người lang thang & cooldown Storyteller.
+10. `tests/colony_controls_test.gd` — Ưu tiên việc, chọn nguyên liệu có đường tới, tránh kẹt công trình, hủy hoàn gỗ, kéo vẽ tường/sàn & tránh góc tường.
+11. `tests/colony_navigation_test.gd` — Tối ưu đường đi ngắn nhất, làm mượt tuyến thẳng, chọn phía làm việc & DDA ghim chunk.
+12. `tests/colony_crafting_test.gd` — Nấu ăn & chế tạo lặp (`Maintain 10 meals`, nấu bù khi còn 9, `Do X` medkit, dinh dưỡng `meal` & serialize bill).
+13. `tests/colony_medical_test.gd` — Khiêng người gục về giường (`CARRY_TO_BED`), bác sĩ dùng `medkit` điều trị (`TEND_PATIENT`), làm chậm do vết thương ở chân & hồi phục theo ngày.
+14. `tests/colony_psychology_test.gd` — Tính cách, quan hệ xã hội, ký ức tâm trạng (`Slept outdoors`, `Friend injured`) & serialize.
+15. `tests/colony_schedule_test.gd` — Bộ lọc từng kho `Stockpile`, lịch 24h (`SLEEP`/`RECREATION`), chế độ báo động giữ dân thường trong nhà & đội phòng thủ.
+16. `tests/colony_power_test.gd` — Nghiên cứu mở khóa thiết bị, lưới điện `Generator`/`Fridge`, hỏng thực phẩm khi mất điện & tiếp nhiên liệu gỗ.
+17. `tests/colony_factions_test.gd` — Phe phái lân cận, giao thương, cử đội thám hiểm giảm quân số phòng thủ & nhận chiến lợi phẩm khi trở về.
+18. `tests/colony_wood_cycle_test.gd` — Chu trình Chặt cây UI → Gỗ rơi → Khuân vác tải trọng 25 → Kho khởi đầu 100 & Hòm chứa 50 → Duyệt người lang thang & cooldown Storyteller.
+19. `tests/colony_rimworld_aoe_test.gd` — Khôi phục hành vi RTS RimWorld/AoE & phản hồi lý do không có đường đi hợp lệ.
+20. `tests/colony_leader_test.gd` — Đặt tên Thủ lĩnh, Command Aura (`8 m`), Renown & Command Cap (`3..12`), ưu tiên cứu Thủ lĩnh khi gục và chuyển điều khiển chuột / tự làm việc (`L`).
+21. `tests/colony_task2_test.gd` — 5 ngành nghề hiện đại, 3 con đường thu nhận (SOS/Persuade/Prisoner), Loyalty đình công/bỏ trốn, Cây kỹ năng Thủ lĩnh & Cây công nghệ chuyên gia.
+22. `tests/colony_task3_test.gd` — 3 khe trang bị (vũ khí/đạn/độ ồn, giáp, utility), nhóm `Ctrl+1..5`, Thế đứng/Đội hình/Lệnh chiến thuật RTS, `Base Gate` & `Watchtower`.
+23. `tests/colony_task4_test.gd` — Bộ 10 tài nguyên hiện đại, bỏ `smelt_scrap`, bill chế tạo mới, rã xe phố (`SALVAGE_VEHICLE`), lục soát công trình (`SCAVENGE_BUILDING`) & máy phát ưu tiên `fuel` dự phòng `wood`.
+24. `tests/colony_task5_test.gd` — Sương mù Chiến tranh (`UNEXPLORED`/`EXPLORED`/`VISIBLE`), ẩn zombie ngoài tầm nhìn, Scout Recon `[O]`, Bản đồ Khu vực `[M]`, phân loại 5 POI OSM & Đoàn xe lộ trình thực tế (`start_poi_caravan`).
+25. `tests/colony_mouse_control_test.gd` — Điều khiển Thủ lĩnh kiểu Đế Chế bằng chuột, dân tự khuân vác/ăn/ngủ, đổi lệnh không mất hàng hoặc giữ chỗ kho, tấn công có sát thương, camera độc lập, Pause và trả về tự làm việc. Đã PASS headless và OpenGL thật (GTX 1650); ảnh `previews/colony-mouse-control.png`.
+26. `tests/colony_improvements_test.gd` — Kiểm chứng 6 hạng mục cải tiến ưu tiên + Per-Chunk GPU RID cache (zoom `0.50..1.60` không rebake chunk) & click Minimap lia camera.
+27. `tests/colony_stage1_test.gd` — Kiểm chứng Chặng 1: tiêu thụ tài nguyên chỉ từ `Stockpile`, Thủ lĩnh đi xa dùng đạn cá nhân, `Direct Control [L]` (`WASD` di chuyển + camera bám, `LMB` đánh, `E` mở cửa/nhặt đồ, đồng đội vẫn tự làm việc, thoát `[L]` không mất/nhân đôi đồ) và lưu/tải toàn ván + tự phục hồi bản dự phòng khi file chính hỏng.
+28. `tests/colony_gameplay_pack_test.gd` — Kiểm chứng hành trang `100/loại`, spawn thành phố lớn Việt Nam (`spawn_in_major_city`), `Logging Zone` (`ZoneType.FORESTRY`) tự giao `CHOP_TREE`, và thông báo người sống sót xin gia nhập khi khám phá (`Accept`/`Decline`).
+
+Kiểm chứng điều khiển chuột ngày 2026-11-22: 11 bộ PASS gồm `colony_mouse_control`, `colony_leader`, `colony_controls`, `world_m4`–`world_m7`, `colony_wood_cycle`, `colony_task3`, `colony_schedule`, `colony_rimworld_aoe` (các tên tương ứng `tests/*_test.gd`). `player_controlled` là trạng thái phiên chơi, không lưu; ván nạp lại mặc định quản lý căn cứ. Nhu cầu Thủ lĩnh vẫn giảm khi chờ lệnh; `L` cho phép tự tìm việc/đáp ứng nhu cầu trở lại.
 
 ### 3.4. Chu trình Khai thác Gỗ, Kho Dự trữ & Quản lý Dân số Căn cứ
 - **Lệnh Chặt cây UI (`ColonyJobScanner`, `ColonyInputController`, `WorldIsoRenderer`)**: Nhận diện tán lá và gốc cây chính xác theo bounding box isometric `find_trees_near_screen_pos` / `find_trees_in_screen_box`, hiển thị huy hiệu rìu `T` cùng thanh tiến độ chặt trên màn hình. Nếu không có ai được phân công `Chop`, UI cảnh báo rõ ràng bằng tiếng Việt.
@@ -98,6 +158,6 @@ Chạy bằng `Godot_v4.7.2-stable_win64_console.exe --headless --path . --scrip
   - Bảng Needs hiển thị món đồ và tải trọng đang vác: `Vác: Wood (25/25)`.
   - Soi ô kho/hòm hiển thị chi tiết số lượng từng món, dung lượng đã dùng/tổng dung lượng và phần còn trống.
 - **Kiểm soát Tăng Dân số & Tuyển dụng (`ApocalypseStoryteller`, `WorldM3Map`)**:
-  - Ván mới bắt đầu với duy nhất 1 thành viên sáng lập (`Alex`).
+  - Ván mới bắt đầu với duy nhất 1 Thủ lĩnh (`is_leader`), cho phép nhập tên qua hộp thoại khởi đầu khi vào cảnh chính (`F5`).
   - Phân tách rõ ràng giữa "Xuất hiện trên bản đồ" và "Gia nhập căn cứ": Người lang thang (`Wanderer`) đến với vai trò ứng viên (`pending_wanderers`), hiện nút `+ [Tên] [Gia nhập]` trên Colonist Bar và hỗ trợ click chuột để người chơi chủ động tiếp nhận.
   - Giãn cách sự kiện tăng dân số: `FIRST_EVENT_DELAY_SEC = 180s`, `EVENT_INTERVAL_SEC = 240s` trong thời gian mô phỏng (tương đương chuẩn 1x lẫn 3x).

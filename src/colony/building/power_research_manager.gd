@@ -1,13 +1,16 @@
 class_name PowerResearchManager
 extends RefCounted
 ## Manages colony electrical power grid (generators, fuel, power consumers),
-## food refrigeration / spoilage during blackouts, and tech research unlocking devices.
+## food refrigeration / spoilage during blackouts, and specialist-gated tech research.
+
+const Leadership = preload("res://src/colony/pawn/colony_leadership.gd")
 
 const GENERATOR_OUTPUT_W: int = 600
 const GENERATOR_RADIUS_TILES: float = 12.0
 const FRIDGE_CONSUMPTION_W: int = 150
 const LAMP_CONSUMPTION_W: int = 40
 const FUEL_PER_WOOD_BATCH: float = 120.0
+const FUEL_PER_GAS_UNIT: float = 240.0
 const FOOD_SPOIL_SEC: float = 180.0
 const MEAL_SPOIL_SEC: float = 240.0
 
@@ -17,6 +20,8 @@ const TECHS: Dictionary = {
 		"label": "Power & Generator",
 		"cost": 15.0,
 		"requires": "",
+		"requires_specialist": "",
+		"requires_leader_skill": "",
 		"unlocks": ["generator"],
 	},
 	"refrigeration": {
@@ -24,7 +29,54 @@ const TECHS: Dictionary = {
 		"label": "Refrigeration",
 		"cost": 25.0,
 		"requires": "power_basics",
+		"requires_specialist": "",
+		"requires_leader_skill": "",
 		"unlocks": ["fridge"],
+	},
+	"field_pharma": {
+		"id": "field_pharma",
+		"label": "Field Pharmacy",
+		"cost": 20.0,
+		"requires": "",
+		"requires_specialist": "medic",
+		"requires_leader_skill": "",
+		"unlocks": ["medkit_pro"],
+	},
+	"engineering_forts": {
+		"id": "engineering_forts",
+		"label": "Engineering & Base Gates",
+		"cost": 20.0,
+		"requires": "power_basics",
+		"requires_specialist": "engineer",
+		"requires_leader_skill": "",
+		"unlocks": ["gate", "toolkit"],
+	},
+	"ballistics_arms": {
+		"id": "ballistics_arms",
+		"label": "Ballistics & Watchtowers",
+		"cost": 25.0,
+		"requires": "",
+		"requires_specialist": "soldier",
+		"requires_leader_skill": "tactician",
+		"unlocks": ["watchtower", "ammo", "rifle"],
+	},
+	"recon_logistics": {
+		"id": "recon_logistics",
+		"label": "Recon & Field Gear",
+		"cost": 20.0,
+		"requires": "",
+		"requires_specialist": "scout",
+		"requires_leader_skill": "",
+		"unlocks": ["binoculars", "backpack", "bow"],
+	},
+	"modern_agronomy": {
+		"id": "modern_agronomy",
+		"label": "Modern Agronomy",
+		"cost": 20.0,
+		"requires": "",
+		"requires_specialist": "botanist_cook",
+		"requires_leader_skill": "",
+		"unlocks": ["preserved_meals"],
 	},
 }
 
@@ -64,17 +116,65 @@ func is_buildable_unlocked(buildable_id: String) -> bool:
 		return is_tech_unlocked("power_basics")
 	if buildable_id == "fridge":
 		return is_tech_unlocked("refrigeration")
+	if buildable_id == "gate":
+		return is_tech_unlocked("engineering_forts")
+	if buildable_id == "watchtower":
+		return is_tech_unlocked("ballistics_arms")
 	return true
 
 
-func add_research_points(points: float) -> Dictionary:
+func has_specialist(colonists: Array, prof: String) -> bool:
+	if prof == "":
+		return true
+	for c_raw in colonists:
+		var c := c_raw as ColonistPawn
+		if c != null and not c.is_prisoner and not c.is_on_strike and c.hp > 0 and c.profession == prof:
+			return true
+	return false
+
+
+func can_research_tech(tech_id: String, colonists: Array) -> Dictionary:
+	if tech_id == "" or not TECHS.has(tech_id):
+		return {"ok": false, "reason": "Unknown tech"}
+	if is_tech_unlocked(tech_id):
+		return {"ok": false, "reason": "Already unlocked"}
+	var tech: Dictionary = TECHS[tech_id] as Dictionary
+	var req := String(tech.get("requires", ""))
+	if req != "" and not is_tech_unlocked(req):
+		return {"ok": false, "reason": "Requires %s" % String((TECHS[req] as Dictionary).get("label", req))}
+	var req_spec := String(tech.get("requires_specialist", ""))
+	if req_spec != "" and not has_specialist(colonists, req_spec):
+		return {"ok": false, "reason": "Need specialist: %s" % req_spec.capitalize()}
+	var req_skill := String(tech.get("requires_leader_skill", ""))
+	if req_skill != "" and not Leadership.has_leader_skill(colonists, req_skill):
+		return {"ok": false, "reason": "Need Leader Skill: %s" % req_skill.capitalize()}
+	return {"ok": true, "reason": ""}
+
+
+func set_active_research(tech_id: String, colonists: Array) -> Dictionary:
+	var check := can_research_tech(tech_id, colonists)
+	if not bool(check.get("ok", false)):
+		return check
+	active_research_id = tech_id
+	return {"ok": true, "reason": "", "label": String((TECHS[tech_id] as Dictionary).get("label", tech_id))}
+
+
+func add_research_points(points: float, colonists: Array = []) -> Dictionary:
 	if active_research_id == "" or not TECHS.has(active_research_id) or is_tech_unlocked(active_research_id):
 		return {"completed": false, "tech_id": ""}
 	var tech: Dictionary = TECHS[active_research_id] as Dictionary
 	var req: String = String(tech.get("requires", ""))
 	if req != "" and not is_tech_unlocked(req):
 		return {"completed": false, "tech_id": ""}
-	var cur: float = float(tech_progress.get(active_research_id, 0.0)) + points
+	var eff_points := points
+	if not colonists.is_empty():
+		var chk := can_research_tech(active_research_id, colonists)
+		if not bool(chk.get("ok", false)):
+			return {"completed": false, "tech_id": "", "blocked_reason": String(chk.get("reason", ""))}
+		var spec := String(tech.get("requires_specialist", ""))
+		if spec != "" and has_specialist(colonists, spec):
+			eff_points *= 1.5
+	var cur: float = float(tech_progress.get(active_research_id, 0.0)) + eff_points
 	tech_progress[active_research_id] = cur
 	if cur >= float(tech.get("cost", 15.0)):
 		var done_id: String = active_research_id

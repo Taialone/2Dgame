@@ -11,6 +11,7 @@ enum ZoneType {
 	STOCKPILE = 1,
 	GROWING = 2,
 	HOME = 3,
+	FORESTRY = 4,
 }
 
 const TILE_CAPACITY := 25
@@ -321,7 +322,8 @@ func to_dict() -> Dictionary:
 		"region_id": region_id,
 		"tile_zones": zones_data,
 		"tile_crops": crops_data,
-		"stockpile_filters": stockpile_filters.duplicate(true)
+		"stockpile_filters": stockpile_filters.duplicate(true),
+		"reserved_stockpile_incoming": reserved_stockpile_incoming.duplicate(true),
 	}
 
 
@@ -346,6 +348,9 @@ func from_dict(data: Dictionary) -> void:
 			"growth": float(c["growth"])
 		}
 	stockpile_filters = Dictionary(data.get("stockpile_filters", {})).duplicate(true)
+	var rsv: Dictionary = Dictionary(data.get("reserved_stockpile_incoming", {}))
+	for rk in rsv.keys():
+		reserved_stockpile_incoming[String(rk)] = int(rsv[rk])
 
 
 ## Trả về danh sách ChunkKey thuộc Home Zone / Stockpile / Growing để AsyncChunkStreamer
