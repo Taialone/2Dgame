@@ -120,7 +120,10 @@ static func handle_key_input(map: Node2D, event: InputEvent) -> void:
 	match event.physical_keycode:
 		KEY_Q:
 			map.rotate_camera(-1)
-			map.last_event_msg = "Camera angle: %d° (Q/E to rotate)" % (map.camera_rotation * 90)
+			map.last_event_msg = "Camera angle: %d° (Q/F to rotate)" % (map.camera_rotation * 90)
+		KEY_F:
+			map.rotate_camera(1)
+			map.last_event_msg = "Camera angle: %d° (Q/F to rotate)" % (map.camera_rotation * 90)
 		KEY_E:
 			var portal_pawn: ColonistPawn = map.get_direct_controlled_pawn() if map.commander_mode else (map.pawn if map.pawn != null else Leadership.find_leader(map.colonists))
 			if portal_pawn != null and map.try_toggle_supermarket_portal(portal_pawn):
@@ -132,8 +135,7 @@ static func handle_key_input(map: Node2D, event: InputEvent) -> void:
 				else:
 					ColonistStepper.direct_interact_nearby(map, dp)
 			else:
-				map.rotate_camera(1)
-				map.last_event_msg = "Camera angle: %d° (Q/E to rotate)" % (map.camera_rotation * 90)
+				map.last_event_msg = "Move to the cyan [E] tile to enter"
 		KEY_BRACKETRIGHT:
 			if map.commander_mode:
 				cycle_direct_control_pawn(map)
@@ -254,7 +256,7 @@ static func handle_key_input(map: Node2D, event: InputEvent) -> void:
 				map.sim_time_scale = float(slot)
 			elif not Tactics.select_control_group(map, slot) and slot <= 3:
 				map.sim_time_scale = float(slot)
-		KEY_R, KEY_F:
+		KEY_R:
 			toggle_draft_selected(map)
 		KEY_L:
 			if event.ctrl_pressed:

@@ -344,8 +344,9 @@ static func draw_isometric_atlas(
 		var ch := vc["chunk"] as ChunkData
 		var cid: String = ch.key.to_id()
 		var entry: Dictionary = map.chunk_render_cache.get(cid, {}) as Dictionary
-		if entry.is_empty() or int(entry.get("rot", -1)) != rot or int(entry.get("rev", -1)) != map.chunk_cache_rev:
-			if can_defer_bake and baked_this_frame >= 1 and (Time.get_ticks_usec() - bake_t0) >= 6000:
+		var rot_mismatch := int(entry.get("rot", -1)) != rot
+		if entry.is_empty() or rot_mismatch or int(entry.get("rev", -1)) != map.chunk_cache_rev:
+			if can_defer_bake and not rot_mismatch and baked_this_frame >= 1 and (Time.get_ticks_usec() - bake_t0) >= 6000:
 				map.queue_redraw()
 				if entry.is_empty():
 					continue

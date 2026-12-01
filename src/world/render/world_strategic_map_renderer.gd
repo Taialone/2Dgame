@@ -190,7 +190,7 @@ static func draw_hud(map: Node2D, vp: Vector2, p_ck: ChunkKey) -> void:
 
 	map.draw_rect(Rect2(16, vp.y - 48, vp.x - 32, 30), Color(0.04, 0.06, 0.07, 0.88))
 	map.draw_string(map.font, Vector2(28, vp.y - 28), map.last_event_msg, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("97aaa4"))
-	map.draw_string(map.font, Vector2(28, vp.y - 54), "Left-click: Select · Right-click: Move/Work/Attack · WASD: Camera · L: Leader/Auto · B: Build · Tab: Work · Space: Pause · Q/E: Rotate", HORIZONTAL_ALIGNMENT_LEFT, -1, 13)
+	map.draw_string(map.font, Vector2(28, vp.y - 54), "Left-click: Select · Right-click: Move/Work/Attack · WASD: Camera · L: Leader/Auto · B: Build · Tab: Work · Space: Pause · Q/F: Rotate · E: Enter", HORIZONTAL_ALIGNMENT_LEFT, -1, 13)
 
 
 static func ensure_national_map_texture(map: Node2D) -> void:

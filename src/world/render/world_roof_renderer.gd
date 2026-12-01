@@ -112,11 +112,12 @@ static func draw_supermarket_exterior_campuses(
 	var xform := Transform2D(0.0, Vector2(zoom, zoom), 0.0, center_px - FloatingOrigin.meters_to_iso(map._rotate_local(cam_local)) * zoom)
 	var seen: Dictionary = {}
 	for ce: Dictionary in visible_entries:
+		var ce_cid := String(ce.get("cid", ""))
 		for b_raw: Variant in ce.get("roofs", []):
 			var b := b_raw as Dictionary
 			if bool(b.get("is_player", false)):
 				continue
-			var k := String(b.get("key", ""))
+			var k := "%s|%s" % [ce_cid, String(b.get("key", ""))]
 			if seen.has(k):
 				continue
 			seen[k] = true
@@ -471,9 +472,10 @@ static func draw_unified_roofs_detail(
 	var has_canon_occ := not canon_occluders.is_empty()
 
 	for ce: Dictionary in visible_entries:
+		var ce_cid := String(ce.get("cid", ""))
 		for b_raw: Variant in ce.get("roofs", []):
 			var b := b_raw as Dictionary
-			var k := String(b["key"])
+			var k := "%s|%s" % [ce_cid, String(b["key"])]
 			if seen.has(k):
 				continue
 			seen[k] = true
