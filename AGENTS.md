@@ -6,10 +6,10 @@ sang Quản lý Căn cứ kiểu RimWorld (Mốc 4 → Mốc 7)**.
 
 ## 1. Định hướng & Kiến trúc cốt lõi
 
-- Đây là project Godot 4.7.2 (`Open World Survival`), chuyển từ lối chơi điều khiển 1 nhân vật trực tiếp
-  (Action Survival) sang **Quản lý căn cứ tận thế kiểu RimWorld** trên bản đồ Việt Nam tỷ lệ mét, có lớp chi tiết UIT / ĐHQG-HCM:
-  bắt đầu với 1 người sống sót (`ColonistPawn`), chiêu mộ thêm thành viên, phân công việc tự động (`ColonyJobScheduler`)
-  và xây dựng/phòng thủ căn cứ.
+- Đây là project Godot 4.7.2 (`Open World Survival`), theo hướng **Surviving the Aftermath + 1 Nhân vật chính + Các khu người sống sót (Global English base)** trên bản đồ thế giới 1:1 (có gói OSM Việt Nam & kiến trúc nhà theo quốc gia qua `CountryBuildingStyle`):
+  - Người chơi điều khiển **1 nhân vật chính (Leader)** làm trung tâm (khám phá, vào nhà 2 lớp `[E]`, tương tác các khu người sống sót khác, dẫn theo đội hộ tống `Follow Me`), đồng thời đưa ra các chỉ đạo cấp cao cho căn cứ (xây nhà mẫu, phá dỡ công trình lấy tài nguyên, cải tạo nhà có sẵn).
+  - **NPC tự vận hành theo Nghề (Soft Specialization)**: mỗi nghề (`engineer`, `medic`, `soldier`, `scout`, `botanist_cook`) làm việc chuyên môn ở tốc độ `1.4x`, trong khi các việc phổ thông (chặt cây, phá dỡ công trình, khuân vác) mọi NPC đều có thể làm dự phòng ở tốc độ `0.75x`; `ColonyRoleDirector` tự duy trì ngưỡng kho mà không bắt người chơi giao việc tay liên tục.
+  - **Chuẩn ngôn ngữ Global**: Toàn bộ tên nhân vật, tên phe phái, thông báo gameplay và UI trong game dùng **tiếng Anh chuẩn Global** (chỉ giữ tên địa danh địa lý thật khi tra cứu GPS và kiến trúc bản địa theo vùng trong `CountryBuildingStyle`).
 - **Giữ nguyên 90% nền tảng kỹ thuật Mốc 1–3**:
   - `WorldPosition` (số nguyên milimét theo vùng) & `FloatingOrigin` (`src/world/core/`).
   - `RegionPackReader`, `ChunkStreamer`, `AsyncChunkStreamer`, `WorldSpawnFinder` (`src/world/streaming/`).
@@ -17,7 +17,10 @@ sang Quản lý Căn cứ kiểu RimWorld (Mốc 4 → Mốc 7)**.
   - Atlas Isometric `64×80` (`assets/pixel/tiles/world_iso_atlas.png`), `WorldIsoRenderer` (`src/world/render/world_iso_renderer.gd`), `WorldVehicleRenderer` (`src/world/render/world_vehicle_renderer.gd`), `WorldStrategicMapRenderer` (`src/world/render/world_strategic_map_renderer.gd`) & Auto Roof Cutaway (`scripts/world/world_m3_map.gd`).
 - **Khung thư mục Quản lý Căn cứ (`src/colony/` & `scripts/ui/`)**:
   - `src/colony/pawn/colonist_pawn.gd` (`ColonistPawn`), `src/colony/pawn/colony_needs.gd` (`ColonyNeeds`) & `src/colony/pawn/colonist_sim_stepper.gd` (`ColonistSimStepper`): Needs (Đói, Ngủ, Tinh thần, Máu), Kỹ năng, `is_drafted`, `work_priorities`, FSM (`IDLE`, `MOVING`, `WORKING`, `FIGHTING`, `SLEEPING`) và vòng bước hành vi/di chuyển theo frame.
-  - `src/colony/jobs/job_ticket.gd` (`JobTicket`), `src/colony/jobs/job_scheduler.gd` (`ColonyJobScheduler`), `src/colony/jobs/colony_job_scanner.gd` (`ColonyJobScanner`) & `src/colony/jobs/colony_job_runner.gd` (`ColonyJobRunner`): Hàng đợi, bộ quét và bộ thực thi công việc toàn căn cứ (`CHOP_TREE`, `DECONSTRUCT`, `HAUL_ITEM`, `CONSTRUCT_BLUEPRINT`, `RESCUE_SURVIVOR`, `PLANT_CROP`, `HARVEST_CROP`, `REPAIR_STRUCTURE`).
+  - `src/colony/jobs/job_ticket.gd` (`JobTicket`), `src/colony/jobs/job_scheduler.gd` (`ColonyJobScheduler`), `src/colony/jobs/colony_job_scanner.gd` (`ColonyJobScanner`), `src/colony/jobs/colony_job_runner.gd` (`ColonyJobRunner`), `src/colony/jobs/colony_role_director.gd` (`ColonyRoleDirector`) & `src/colony/jobs/abstract_colony_sim.gd` (`AbstractColonySim`): Hàng đợi, auto-quota (`Wood/Scrap/Meal/Medkit`), tuần tra `soldier` và mô phỏng 2 tầng khi đi xa `> 160m` hoặc vào `floor_id = 1`.
+  - `src/colony/pawn/leader_squad_controller.gd` (`LeaderSquadController`) & `src/colony/building/workplace_manager.gd` (`WorkplaceManager`): Đội hộ tống `Follow Me` (`[Shift+F]` / `[Q]` stance) tự đồng bộ `floor_id`, và slot nhân sự `0/2` trong nhà đã cải tạo (`floor_id = 1`).
+  - `src/colony/director/settlement_manager.gd`, `src/world/gameplay/settlement_generator.gd` & `src/colony/ui/settlement_dialog.gd`: Sinh 4 khu người sống sót vật lý thật trên bản đồ (`Red Cross Field Clinic`, `Harvest Exchange`, `Ironworks Salvage`, `Ironjaw Raiders`), cụm tường/nhà/lính gác, thương nhân lưu động, sự kiện cầu cứu và hộp thoại `[E]`.
+  - `src/colony/ui/colony_input_controller.gd`, `scripts/ui/colony_hud.gd` & `scripts/ui/commander_bar_hud.gd`: Field Mode mặc định khi chạy `F5`, chuyển mượt sang Commander Overlay `[B]`/`[Tab]` (`Build`, `Furniture`, `Claim / Adapt`, `Demolish Bld`, `People`) và giữ nút `Advanced RTS` khi cần.
   - `src/colony/combat/colony_combat_resolver.gd` (`ColonyCombatResolver`): Tách riêng xử lý bắn tầm xa/cận chiến LOS, cover bao cát `sandbag`, dẫm bẫy chông `spike_trap` và phá cửa/tường của Zombie.
   - `src/colony/building/blueprint_manager.gd` (`BlueprintManager`): Đặt Ghost Blueprint trên lưới tile Isometric `1m×1m`, trừ nguyên liệu và chuyển thành tile/công trình thật trong `WorldSimulation`.
   - `src/colony/building/zone_manager.gd` (`ZoneManager`): Quản lý `STOCKPILE`, `GROWING`, `HOME` zone và danh sách chunk neo giữ (`get_anchored_chunk_keys()`).

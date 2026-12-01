@@ -1,6 +1,12 @@
 # Tích hợp AI & Môi trường Kiểm chứng (Godot 4.7.2)
 
-Cập nhật: 2026-11-30 (Asia/Saigon).
+Cập nhật: 2026-12-01 (Asia/Saigon).
+
+### Định hướng Global Aftermath & 5 Trụ cột Hoàn chỉnh — 2026-12-01
+
+- Chuyển định hướng gameplay sang **Surviving the Aftermath + 1 Nhân vật chính + Các khu người sống sót** với ngôn ngữ game chuẩn Global English.
+- Tách module tuân thủ quy tắc `<= 500 dòng / file`: `ColonyRoleDirector` (auto-quota Wood/Scrap/Meal/Medkit + soldier patrol), `BuildingDemolisher` (click tường/sàn phá dỡ cả nhà), `LeaderSquadController` (`Follow/Hold/Engage`), `CommanderBarHud` (Field Mode mặc định trên `F5` + Commander Overlay `[B]`/`[Tab]`), `WorkplaceManager` (`0/2` slot trong `floor_id = 1`), `SettlementManager` / `SettlementGenerator` / `SettlementDialog` (4 trại vật lý + thương nhân lưu động + cầu cứu), và `AbstractColonySim` (mô phỏng 2 tầng khi đi xa `> 160m`).
+- Bổ sung kiểm thử `tests/colony_aftermath_direction_test.gd` (chạy toàn bộ **33/33** bộ test `--headless` + OpenGL previews `capture_m3_preview.gd` / `capture_art_preview.gd`).
 
 ### Tối ưu Tải Save cũ & Renderer DrawBatch — 2026-11-30
 

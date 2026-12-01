@@ -12,11 +12,11 @@ const LOOT_POOLS := [
 	["Ration Pack", "Painkillers"],
 ]
 const SURVIVOR_PROFILES := [
-	{"name": "Linh", "role_title": "Medic", "palette_variant": 1, "skills": {"construction": 3, "mining": 2, "farming": 5, "shooting": 4, "melee": 3, "medical": 9}, "work_priorities": {"firefight": 1, "patient": 1, "doctor": 1, "construct": 4, "chop": 3, "plant": 2, "haul": 2, "clean": 2}},
-	{"name": "Minh", "role_title": "Builder", "palette_variant": 2, "skills": {"construction": 9, "mining": 6, "farming": 3, "shooting": 4, "melee": 5, "medical": 2}, "work_priorities": {"firefight": 1, "patient": 1, "doctor": 4, "construct": 1, "chop": 2, "plant": 4, "haul": 3, "clean": 3}},
-	{"name": "Khoa", "role_title": "Scout", "palette_variant": 3, "skills": {"construction": 4, "mining": 5, "farming": 4, "shooting": 8, "melee": 7, "medical": 3}, "work_priorities": {"firefight": 1, "patient": 1, "doctor": 3, "construct": 3, "chop": 1, "plant": 3, "haul": 1, "clean": 4}},
-	{"name": "Thao", "role_title": "Botanist", "palette_variant": 4, "skills": {"construction": 4, "mining": 3, "farming": 9, "shooting": 4, "melee": 4, "medical": 5}, "work_priorities": {"firefight": 1, "patient": 1, "doctor": 2, "construct": 3, "chop": 2, "plant": 1, "haul": 2, "clean": 2}},
-	{"name": "Dung", "role_title": "Engineer", "palette_variant": 5, "skills": {"construction": 8, "mining": 7, "farming": 3, "shooting": 6, "melee": 4, "medical": 4}, "work_priorities": {"firefight": 1, "patient": 1, "doctor": 3, "construct": 1, "chop": 2, "plant": 4, "haul": 2, "clean": 3}},
+	{"name": "Elena", "role_title": "Medic", "palette_variant": 1, "skills": {"construction": 3, "mining": 2, "farming": 5, "shooting": 4, "melee": 3, "medical": 9}, "work_priorities": {"firefight": 1, "patient": 1, "doctor": 1, "construct": 4, "chop": 3, "plant": 2, "haul": 2, "clean": 2}},
+	{"name": "Lucas", "role_title": "Builder", "palette_variant": 2, "skills": {"construction": 9, "mining": 6, "farming": 3, "shooting": 4, "melee": 5, "medical": 2}, "work_priorities": {"firefight": 1, "patient": 1, "doctor": 4, "construct": 1, "chop": 2, "plant": 4, "haul": 3, "clean": 3}},
+	{"name": "Nadia", "role_title": "Scout", "palette_variant": 3, "skills": {"construction": 4, "mining": 5, "farming": 4, "shooting": 8, "melee": 7, "medical": 3}, "work_priorities": {"firefight": 1, "patient": 1, "doctor": 3, "construct": 3, "chop": 1, "plant": 3, "haul": 1, "clean": 4}},
+	{"name": "Hana", "role_title": "Botanist", "palette_variant": 4, "skills": {"construction": 4, "mining": 3, "farming": 9, "shooting": 4, "melee": 4, "medical": 5}, "work_priorities": {"firefight": 1, "patient": 1, "doctor": 2, "construct": 3, "chop": 2, "plant": 1, "haul": 2, "clean": 2}},
+	{"name": "Marcus", "role_title": "Engineer", "palette_variant": 5, "skills": {"construction": 8, "mining": 7, "farming": 3, "shooting": 6, "melee": 4, "medical": 4}, "work_priorities": {"firefight": 1, "patient": 1, "doctor": 3, "construct": 1, "chop": 2, "plant": 4, "haul": 2, "clean": 3}},
 ]
 const InteriorBuilder = preload("res://src/world/gameplay/procedural_interior_builder.gd")
 const LandmarkSpawner = preload("res://src/world/gameplay/procedural_landmark_spawner.gd")

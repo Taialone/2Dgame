@@ -242,7 +242,7 @@ func run() -> void:
 	scene._unhandled_input(_mouse_btn(_tile_screen(scene, sealed_center), MOUSE_BUTTON_RIGHT, true))
 	scene._unhandled_input(_mouse_btn(_tile_screen(scene, sealed_center), MOUSE_BUTTON_RIGHT, false))
 	check(scene.pawn.nav_path_tiles.is_empty() and scene.pawn.state == ColonistPawn.State.IDLE, "Unreachable move target terminates cleanly without getting stuck")
-	check(scene.last_event_msg.contains("Không có đường tới"), "Unreachable target shows clear Vietnamese reason to player")
+	check(scene.last_event_msg.contains("No path to"), "Unreachable target shows clear reason to player")
 
 	# ------------------------------------------------------------------
 	# 4. P1/P2 Regression Checks + Right-Click Crate Looting Without E

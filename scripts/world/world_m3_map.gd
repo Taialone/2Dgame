@@ -13,6 +13,12 @@ const InputController = preload("res://src/colony/ui/colony_input_controller.gd"
 const SaveManager = preload("res://src/colony/save/colony_save_manager.gd")
 const PortalManager = preload("res://src/world/gameplay/world_portal_manager.gd")
 const M3Actions = preload("res://scripts/world/world_m3_actions.gd")
+const RoleDirector = preload("res://src/colony/jobs/colony_role_director.gd")
+const LeaderSquad = preload("res://src/colony/pawn/leader_squad_controller.gd")
+const SettlementMgrScript = preload("res://src/colony/director/settlement_manager.gd")
+const WorkplaceMgrScript = preload("res://src/colony/building/workplace_manager.gd")
+const SettlementDialogScript = preload("res://src/colony/ui/settlement_dialog.gd")
+const AbstractColony = preload("res://src/colony/jobs/abstract_colony_sim.gd")
 const ColonyMinimap = preload("res://src/colony/ui/colony_minimap.gd")
 const SpawnFinder = preload("res://src/world/streaming/world_spawn_finder.gd")
 const ColonistStepper = preload("res://src/colony/pawn/colonist_sim_stepper.gd")
@@ -70,6 +76,10 @@ var blueprints := BlueprintManager.new()
 var bills := ProductionBillManager.new()
 var power_mgr := PowerResearchManager.new()
 var factions_mgr := FactionExpeditionManager.new()
+var settlement_mgr := SettlementMgrScript.new()
+var workplace_mgr := WorkplaceMgrScript.new()
+var settlement_dialog := SettlementDialogScript.new()
+var escort_stance: int = 0
 var scheduler := ColonyJobScheduler.new()
 var room_detector := EnclosedRoomDetector.new()
 var storyteller := ApocalypseStoryteller.new()
@@ -116,6 +126,7 @@ var _sm_interior_mesh: ArrayMesh = null
 var _sm_interior_sig: Array = []
 var supermarket_interior: Dictionary = {}
 var _roof_cached_occ_count: int = 0
+var _quota_scan_accum: float = 0.0
 var _fog_cache_sig: Array = []
 var _fog_mesh: ArrayMesh = null
 var _hud_prov_chunk_id: String = ""
@@ -184,8 +195,10 @@ func _ready() -> void:
 	add_child(physics_root)
 
 	InputController.setup_colony_ui(self)
+	settlement_dialog.setup(self)
 	_load_world_mode(true)
 	if get_tree().current_scene == self:
+		InputController.enter_field_mode(self)
 		InputController.open_leader_dialog(self)
 
 func _notification(what: int) -> void:
@@ -281,6 +294,11 @@ func _load_world_mode(national_mode: bool) -> void:
 	bills.clear()
 	power_mgr.clear()
 	factions_mgr.reset()
+	workplace_mgr.clear()
+	escort_stance = 0
+	settlement_mgr.reset()
+	settlement_mgr.ensure_settlements_around(pawn.get_tile_coords(), factions_mgr)
+	settlement_mgr.stamp_loaded_chunks(sim)
 	room_detector.clear()
 	storyteller.reset()
 	exploration.clear()
@@ -820,7 +838,30 @@ func _step_colonist(dt: float) -> void:
 	var f_res: Dictionary = factions_mgr.step_expeditions(dt, sim, colonists)
 	if String(f_res.get("event_msg", "")) != "":
 		last_event_msg = String(f_res["event_msg"])
-	ColonistStepper.step_colonists(self, dt)
+	if AbstractColony.is_base_abstracted(self):
+		var ldr := Leadership.find_leader(colonists)
+		if ldr != null:
+			ColonistStepper.step_single_colonist(self, ldr, dt)
+		for esc: ColonistPawn in LeaderSquad.get_escorts(colonists):
+			ColonistStepper.step_single_colonist(self, esc, dt)
+		LeaderSquad.step_escorts(self, dt)
+		workplace_mgr.step_workplaces(self, dt)
+		AbstractColony.step_abstracted_colony(self, dt)
+	else:
+		ColonistStepper.step_colonists(self, dt)
+		LeaderSquad.step_escorts(self, dt)
+		RoleDirector.step_soldier_patrol(self, dt)
+		workplace_mgr.step_workplaces(self, dt)
+	var s_ev_msg := settlement_mgr.step_world_events(self, dt)
+	if s_ev_msg != "":
+		last_event_msg = s_ev_msg
+	_quota_scan_accum += dt
+	if _quota_scan_accum >= 2.0:
+		_quota_scan_accum = 0.0
+		if elapsed >= 15.0:
+			RoleDirector.auto_queue_colony_quotas(sim, zones, scheduler, colonists, 0, bills)
+		if settlement_mgr.stamp_loaded_chunks(sim) > 0:
+			_invalidate_terrain_cache()
 	for c_r: ColonistPawn in colonists:
 		if c_r != null and c_r.has_meta("recon_target_tile"):
 			Exploration.step_scout_recon_continuation(self, c_r)

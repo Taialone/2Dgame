@@ -30,6 +30,7 @@ const TOOLS_BY_CATEGORY: Dictionary = {
 	ArchitectCategory.ORDERS: [
 		{"id": "chop_tree", "label": "Chop Trees [C]"},
 		{"id": "deconstruct", "label": "Deconstruct [Del]"},
+		{"id": "demolish_building", "label": "Demolish Bld"},
 		{"id": "scavenge_building", "label": "Scavenge Bldg"},
 		{"id": "adapt_building", "label": "Adapt Bldg"},
 		{"id": "barricade_door", "label": "Barricade (2W)"},
@@ -86,11 +87,15 @@ const VARIANT_SWATCHES: Array[Color] = [
 
 var active_category: int = ArchitectCategory.NONE
 var selected_tool_id: String = ""
+var field_mode: bool = false
+var commander_overlay_open: bool = false
+var show_people_tab: bool = false
 var show_work_tab: bool = false
 var show_factions_tab: bool = false
 var show_tech_tab: bool = false
 var _button_rects: Array[Dictionary] = []
 var _colonist_rects: Array[Dictionary] = []
+var _people_panel_rect := Rect2()
 var _work_panel_rect := Rect2()
 var _factions_panel_rect := Rect2()
 var _tech_panel_rect := Rect2()
@@ -101,6 +106,7 @@ var active_station_floor: int = 0
 var active_station_id: String = ""
 var _bills_panel_rect := Rect2()
 const HudPanels = preload("res://scripts/ui/colony_hud_panels.gd")
+const CommanderBar = preload("res://scripts/ui/commander_bar_hud.gd")
 
 func open_station_bills(tile: Vector2i, floor_id: int, station_id: String) -> void:
 	active_station_tile = tile
@@ -121,6 +127,8 @@ func is_pointer_over_ui(point: Vector2, viewport_size: Vector2) -> bool:
 	if _inspect_panel_rect.has_point(point) or _join_card_rect.has_point(point):
 		return true
 	if Rect2(16.0, viewport_size.y - 62.0, maxf(0.0, viewport_size.x - 32.0), 44.0).has_point(point):
+		return true
+	if show_people_tab and _people_panel_rect.has_point(point):
 		return true
 	if show_work_tab and _work_panel_rect.has_point(point):
 		return true
@@ -409,6 +417,8 @@ func draw_architect_bar(
 ) -> void:
 	if canvas == null or font == null:
 		return
+	if CommanderBar.draw_field_or_commander_bar(self, canvas, font, viewport_size, colonists, commander_active):
+		return
 	_button_rects.clear()
 	var bar_y := viewport_size.y - 102.0
 	var x := 16.0
@@ -579,6 +589,24 @@ func handle_click(
 			if bkind == "work_tab_toggle":
 				show_work_tab = not show_work_tab
 				return {"handled": true, "tool": selected_tool_id, "work_tab_toggled": true}
+			if bkind == "commander_overlay_toggle":
+				return {"handled": true, "tool": selected_tool_id, "commander_overlay_toggle": true}
+			if bkind == "cycle_escort_stance":
+				return {"handled": true, "tool": selected_tool_id, "cycle_escort_stance": true}
+			if bkind == "people_tab_toggle":
+				show_people_tab = not show_people_tab
+				return {"handled": true, "tool": selected_tool_id, "people_tab_toggled": true}
+			if bkind == "advanced_rts_toggle":
+				field_mode = false
+				commander_overlay_open = false
+				show_people_tab = false
+				return {"handled": true, "tool": selected_tool_id, "advanced_rts_toggle": true}
+			if bkind == "people_cycle_role":
+				return {"handled": true, "tool": selected_tool_id, "people_cycle_role": int(b.get("pawn_idx", -1))}
+			if bkind == "people_toggle_escort":
+				return {"handled": true, "tool": selected_tool_id, "people_toggle_escort": int(b.get("pawn_idx", -1))}
+			if bkind == "people_assign_workplace":
+				return {"handled": true, "tool": selected_tool_id, "people_assign_workplace": int(b.get("pawn_idx", -1))}
 			if bkind == "draft_toggle":
 				return {"handled": true, "tool": selected_tool_id, "draft_toggle": true}
 			if bkind == "commander_toggle":

@@ -14,6 +14,9 @@ const Templates = preload("res://src/colony/building/building_templates.gd")
 const SaveManager = preload("res://src/colony/save/colony_save_manager.gd")
 const BuildingAdapter = preload("res://src/colony/building/building_adapter.gd")
 const Designator = preload("res://src/colony/ui/colony_build_designator.gd")
+const LeaderSquad = preload("res://src/colony/pawn/leader_squad_controller.gd")
+const RoleDirector = preload("res://src/colony/jobs/colony_role_director.gd")
+const CommanderBar = preload("res://scripts/ui/commander_bar_hud.gd")
 
 
 static func zombie_under_cursor(map: Node2D, point: Vector2, tile: Vector2i) -> Dictionary:
@@ -64,6 +67,35 @@ static func handle_mouse_input(map: Node2D, event: InputEvent) -> void:
 								ColonyInputController.toggle_draft_selected(map)
 							elif hud_res.has("commander_toggle"):
 								ColonyInputController.toggle_commander_mode(map)
+							elif hud_res.has("commander_overlay_toggle"):
+								ColonyInputController.toggle_commander_overlay(map)
+							elif hud_res.has("cycle_escort_stance"):
+								LeaderSquad.cycle_escort_stance(map)
+							elif hud_res.has("advanced_rts_toggle"):
+								if map.commander_mode:
+									ColonyInputController.toggle_commander_mode(map)
+								map.last_event_msg = "Advanced RTS HUD enabled · Press [L] for Direct Control"
+							elif hud_res.has("people_cycle_role"):
+								var r_idx := int(hud_res["people_cycle_role"])
+								if r_idx >= 0 and r_idx < map.colonists.size():
+									var rp: ColonistPawn = map.colonists[r_idx]
+									if rp != null and not rp.is_leader:
+										var nxt_prof := CommanderBar.next_profession(rp.profession)
+										RoleDirector.apply_role_priorities(rp, nxt_prof)
+										rp.role_title = String(CommanderBar.PROF_LABELS.get(nxt_prof, nxt_prof.capitalize()))
+										map.last_event_msg = "%s reassigned to %s (1.4x primary, 0.75x universal)" % [rp.display_name, rp.role_title]
+							elif hud_res.has("people_toggle_escort"):
+								var e_idx := int(hud_res["people_toggle_escort"])
+								if e_idx >= 0 and e_idx < map.colonists.size():
+									var ep: ColonistPawn = map.colonists[e_idx]
+									var ldr := Leadership.find_leader(map.colonists)
+									var on_esc := LeaderSquad.toggle_escort(ep, ldr, map.scheduler)
+									map.last_event_msg = "%s: %s" % [ep.display_name, "Following Leader" if on_esc else "Returned to base duty"]
+							elif hud_res.has("people_assign_workplace"):
+								var w_idx := int(hud_res["people_assign_workplace"])
+								if w_idx >= 0 and w_idx < map.colonists.size() and "workplace_mgr" in map and map.workplace_mgr != null:
+									var wp_res: Dictionary = map.workplace_mgr.assign_to_nearest_adapted(map.sim, map.colonists[w_idx])
+									map.last_event_msg = String(wp_res.get("msg", ""))
 							elif hud_res.has("save_game"):
 								map.save_game(false)
 							elif hud_res.has("load_game"):

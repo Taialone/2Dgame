@@ -188,7 +188,7 @@ static func step_single_colonist(map: Node2D, c_pawn: ColonistPawn, dt: float) -
 	elif not bool(need_res.get("override_work", false)):
 		if not c_pawn.attack_target.is_empty():
 			c_pawn.attack_target = {}
-		if not c_pawn.player_controlled and not c_pawn.has_meta("in_caravan") and not ColonySchedule.is_tile_allowed(c_pawn, c_pawn.get_tile_coords(), c_pawn.pos.floor_id, map.zones, map.room_detector, map.colony_alert_active):
+		if not c_pawn.player_controlled and not c_pawn.is_escort and not c_pawn.has_meta("in_caravan") and not ColonySchedule.is_tile_allowed(c_pawn, c_pawn.get_tile_coords(), c_pawn.pos.floor_id, map.zones, map.room_detector, map.colony_alert_active):
 			if c_pawn.current_job_id != "":
 				var old_t: JobTicket = map.scheduler.get_ticket(c_pawn.current_job_id)
 				if old_t != null:
@@ -208,7 +208,7 @@ static func step_single_colonist(map: Node2D, c_pawn: ColonistPawn, dt: float) -
 				map.combat_tracers.append({"from": self_def["from"], "to": self_def["to"], "ttl": 0.16, "melee": bool(self_def.get("melee", true))})
 				if bool(self_def.get("defeated", false)):
 					Leadership.add_renown(map.colonists, 2 if c_pawn.is_leader else 1)
-			else:
+			elif not c_pawn.is_escort:
 				var work_dt := Leadership.get_work_dt(c_pawn, dt)
 				var job_res: Dictionary = ColonyJobRunner.step_pawn_autonomous_job(
 					c_pawn, map.sim, map.zones, map.blueprints, map.scheduler, map.room_detector, map.physics_root, map.chunk_bodies, work_dt,

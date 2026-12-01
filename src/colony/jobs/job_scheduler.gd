@@ -86,6 +86,8 @@ func request_best_job_for_pawn(pawn: ColonistPawn, filter: Callable = Callable()
 			prio = 0
 		elif prio <= 0:
 			continue
+		elif bool(t.payload.get("auto_quota", false)):
+			prio = maxi(prio, 4)
 		var dist_m := pawn.pos.distance_meters_to(t.target_pos)
 		if prio < best_priority or (prio == best_priority and dist_m < best_dist_m):
 			best_priority = prio

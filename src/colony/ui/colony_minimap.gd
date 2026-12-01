@@ -153,6 +153,16 @@ func draw(map: Node2D, font: Font, vp: Vector2) -> void:
 			if mr.has_point(mp):
 				map.draw_rect(Rect2(mp - Vector2(2, 2), Vector2(4, 4)), Color("e6a952"))
 
+	# Physical survivor settlements & raider camps
+	if "settlement_mgr" in map and map.settlement_mgr != null:
+		for s_var: Variant in map.settlement_mgr.settlements.values():
+			var s := s_var as Dictionary
+			var ct := s.get("center_tile", Vector2i.ZERO) as Vector2i
+			var mp := _world_m_to_minimap(float(ct.x) + 0.5, float(ct.y) + 0.5, mr)
+			if mr.has_point(mp):
+				var scol := Color(String(s.get("color_hex", "5cd68d")))
+				map.draw_rect(Rect2(mp - Vector2(3, 3), Vector2(6, 6)), scol)
+
 	# Unrescued survivors
 	var surv_list: Array[Dictionary] = map._frame_unrescued_survivors if map.isometric_mode else map._collect_visible_unrescued_survivors()
 	for surv: Dictionary in surv_list:

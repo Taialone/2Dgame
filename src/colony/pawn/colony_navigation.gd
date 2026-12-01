@@ -245,4 +245,4 @@ static func explain_unreachable(sim: WorldSimulation, start: Vector2i, goal: Vec
 	var g_ck := WorldPosition.new(sim.region_id, goal.x * 1000 + 500, goal.y * 1000 + 500, floor_id).to_chunk_key()
 	if sim.streamer.get_chunk(sim.region_id, g_ck.cx, g_ck.cy, floor_id) == null:
 		return "Mục tiêu (%d, %d) nằm trong vùng chưa tải xong." % [goal.x, goal.y]
-	return "Không có đường tới (%d, %d) (start %s): lối đi bị tường kín hoặc vật cản chặn." % [goal.x, goal.y, start]
+	return "No path to (%d, %d) (start %s): blocked by walls or obstacles." % [goal.x, goal.y, start]

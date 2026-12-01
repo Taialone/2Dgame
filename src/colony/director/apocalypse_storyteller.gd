@@ -18,7 +18,7 @@ const MAX_AUTO_COLONISTS := 6
 
 const SURVIVOR_ARCHETYPES: Array[Dictionary] = [
 	{
-		"name": "Linh",
+		"name": "Elena",
 		"profession": "medic",
 		"role_title": "Medic",
 		"palette_variant": 1,
@@ -26,7 +26,7 @@ const SURVIVOR_ARCHETYPES: Array[Dictionary] = [
 		"work_priorities": {"firefight": 1, "patient": 1, "doctor": 1, "construct": 4, "cook": 2, "craft": 2, "chop": 3, "plant": 2, "haul": 2, "clean": 2},
 	},
 	{
-		"name": "Dung",
+		"name": "Marcus",
 		"profession": "engineer",
 		"role_title": "Engineer",
 		"palette_variant": 2,
@@ -34,7 +34,7 @@ const SURVIVOR_ARCHETYPES: Array[Dictionary] = [
 		"work_priorities": {"firefight": 1, "patient": 1, "doctor": 3, "construct": 1, "cook": 3, "craft": 1, "chop": 2, "plant": 4, "haul": 2, "clean": 3},
 	},
 	{
-		"name": "Nam",
+		"name": "Viktor",
 		"profession": "soldier",
 		"role_title": "Soldier",
 		"palette_variant": 3,
@@ -43,7 +43,7 @@ const SURVIVOR_ARCHETYPES: Array[Dictionary] = [
 		"work_priorities": {"firefight": 1, "patient": 1, "doctor": 3, "construct": 3, "cook": 4, "craft": 2, "chop": 2, "plant": 4, "haul": 2, "clean": 4},
 	},
 	{
-		"name": "Khoa",
+		"name": "Nadia",
 		"profession": "scout",
 		"role_title": "Scout",
 		"palette_variant": 4,
@@ -51,7 +51,7 @@ const SURVIVOR_ARCHETYPES: Array[Dictionary] = [
 		"work_priorities": {"firefight": 1, "patient": 1, "doctor": 3, "construct": 3, "cook": 3, "craft": 3, "chop": 1, "plant": 3, "haul": 1, "clean": 4},
 	},
 	{
-		"name": "Thao",
+		"name": "Hana",
 		"profession": "botanist_cook",
 		"role_title": "Botanist/Cook",
 		"palette_variant": 5,

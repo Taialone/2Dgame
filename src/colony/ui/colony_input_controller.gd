@@ -15,6 +15,41 @@ const SaveManager = preload("res://src/colony/save/colony_save_manager.gd")
 const BuildingAdapter = preload("res://src/colony/building/building_adapter.gd")
 const Designator = preload("res://src/colony/ui/colony_build_designator.gd")
 const MouseInput = preload("res://src/colony/ui/colony_mouse_input.gd")
+const LeaderSquad = preload("res://src/colony/pawn/leader_squad_controller.gd")
+
+static func enter_field_mode(map: Node2D) -> void:
+	if map == null or map.colony_hud == null:
+		return
+	map.colony_hud.field_mode = true
+	map.colony_hud.commander_overlay_open = false
+	map.colony_hud.active_category = ColonyHud.ArchitectCategory.NONE
+	map.colony_hud.selected_tool_id = ""
+	map.colony_hud.show_people_tab = false
+	map.placement = ""
+	if not map.commander_mode:
+		toggle_commander_mode(map)
+	map.queue_redraw()
+
+
+static func toggle_commander_overlay(map: Node2D) -> void:
+	if map == null or map.colony_hud == null:
+		return
+	map.colony_hud.field_mode = true
+	map.colony_hud.commander_overlay_open = not map.colony_hud.commander_overlay_open
+	if map.colony_hud.commander_overlay_open:
+		if map.commander_mode:
+			toggle_commander_mode(map)
+		map.last_event_msg = "Commander Overlay [B]: Build · Claim · Demolish · People · Esc to return"
+	else:
+		map.colony_hud.active_category = ColonyHud.ArchitectCategory.NONE
+		map.colony_hud.selected_tool_id = ""
+		map.colony_hud.show_people_tab = false
+		map.placement = ""
+		if not map.commander_mode:
+			toggle_commander_mode(map)
+		map.last_event_msg = "Field Mode: WASD Move · LMB Attack · E Interact · Q Escort · B Commander"
+	map.queue_redraw()
+
 
 static func toggle_commander_mode(map: Node2D) -> void:
 	var target: ColonistPawn = map.get_direct_controlled_pawn() if map.has_method("get_direct_controlled_pawn") else Leadership.find_leader(map.colonists)
@@ -119,12 +154,25 @@ static func handle_key_input(map: Node2D, event: InputEvent) -> void:
 		return
 	match event.physical_keycode:
 		KEY_Q:
-			map.rotate_camera(-1)
-			map.last_event_msg = "Camera angle: %d° (Q/E to rotate)" % (map.camera_rotation * 90)
+			if map.colony_hud.field_mode and not map.colony_hud.commander_overlay_open and not event.shift_pressed:
+				LeaderSquad.cycle_escort_stance(map)
+			else:
+				map.rotate_camera(-1)
+				map.last_event_msg = "Camera angle: %d° (Q/E to rotate)" % (map.camera_rotation * 90)
 		KEY_E:
 			var portal_pawn: ColonistPawn = map.get_direct_controlled_pawn() if map.commander_mode else (map.pawn if map.pawn != null else Leadership.find_leader(map.colonists))
 			if portal_pawn != null and map.try_toggle_supermarket_portal(portal_pawn):
 				return
+			if portal_pawn != null and map.settlement_mgr != null:
+				var near_camp: Dictionary = map.settlement_mgr.find_nearby_settlement_trader(portal_pawn.pos, 3.5)
+				if not near_camp.is_empty():
+					if "settlement_dialog" in map and map.settlement_dialog != null and map.get_tree().current_scene == map:
+						map.settlement_dialog.open_for(near_camp)
+					else:
+						var camp_res: Dictionary = map.settlement_mgr.interact_with_settlement(map.sim, map.factions_mgr, portal_pawn, near_camp)
+						map.last_event_msg = String(camp_res.get("event_msg", ""))
+						map._refresh_window()
+					return
 			if map.commander_mode:
 				var dp: ColonistPawn = map.get_direct_controlled_pawn()
 				if event.shift_pressed and dp != null:
@@ -254,16 +302,36 @@ static func handle_key_input(map: Node2D, event: InputEvent) -> void:
 				map.sim_time_scale = float(slot)
 			elif not Tactics.select_control_group(map, slot) and slot <= 3:
 				map.sim_time_scale = float(slot)
-		KEY_R, KEY_F:
+		KEY_R:
 			toggle_draft_selected(map)
+		KEY_F:
+			if event.shift_pressed:
+				var ldr := Leadership.find_leader(map.colonists)
+				var toggled := 0
+				var esc_on := 0
+				for c_sel: ColonistPawn in map._get_selected_colonists():
+					if c_sel != ldr and not c_sel.is_leader:
+						if LeaderSquad.toggle_escort(c_sel, ldr, map.scheduler):
+							esc_on += 1
+						toggled += 1
+				if toggled > 0:
+					map.last_event_msg = "Escort Follow Me [Shift+F]: %d/%d following Leader" % [esc_on, toggled]
+				else:
+					map.last_event_msg = "Select non-leader colonists then press [Shift+F] to Follow Leader"
+				map._refresh_window()
+			else:
+				toggle_draft_selected(map)
 		KEY_L:
 			if event.ctrl_pressed:
 				map.load_game()
 			else:
 				toggle_commander_mode(map)
 		KEY_TAB:
-			map.colony_hud.show_work_tab = not map.colony_hud.show_work_tab
-			map.queue_redraw()
+			if map.colony_hud.field_mode:
+				toggle_commander_overlay(map)
+			else:
+				map.colony_hud.show_work_tab = not map.colony_hud.show_work_tab
+				map.queue_redraw()
 		KEY_N:
 			if event.ctrl_pressed:
 				map.trigger_storyteller_distress(true)
@@ -282,7 +350,10 @@ static func handle_key_input(map: Node2D, event: InputEvent) -> void:
 		KEY_P:
 			_select_architect_tool(map, ColonyHud.ArchitectCategory.ZONES, "zone_stockpile", "Stockpile [P]: Drag left mouse to paint storage area · Right-Click / Esc: Cancel")
 		KEY_B:
-			_select_architect_tool(map, ColonyHud.ArchitectCategory.STRUCTURE, "tpl_cap4_small", "Small House 4x4 [B]: Click to place · [U] Rotate · Right-Click / Esc: Cancel")
+			if map.colony_hud.field_mode:
+				toggle_commander_overlay(map)
+			else:
+				_select_architect_tool(map, ColonyHud.ArchitectCategory.STRUCTURE, "tpl_cap4_small", "Small House 4x4 [B]: Click to place · [U] Rotate · Right-Click / Esc: Cancel")
 		KEY_J:
 			_select_architect_tool(map, ColonyHud.ArchitectCategory.ZONES, "zone_home", "Home Zone [J]: Drag left mouse to paint Home area · Right-Click / Esc: Cancel")
 		KEY_ESCAPE:

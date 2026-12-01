@@ -13,6 +13,7 @@ const Exploration = preload("res://src/colony/director/colony_exploration.gd")
 const Templates = preload("res://src/colony/building/building_templates.gd")
 const SaveManager = preload("res://src/colony/save/colony_save_manager.gd")
 const BuildingAdapter = preload("res://src/colony/building/building_adapter.gd")
+const BuildingDemolisher = preload("res://src/colony/building/building_demolisher.gd")
 
 
 static func tool_to_buildable_kind(tool_id: String) -> int:
@@ -119,6 +120,10 @@ static func designate_rect(map: Node2D, tile: Vector2i) -> void:
 		"deconstruct":
 			var n_dec := ColonyJobRunner.designate_deconstruct_rect(map.sim, map.blueprints, map.scheduler, min_t, max_t, floor_id)
 			map.last_event_msg = "Designated %d structures to deconstruct." % n_dec
+			return
+		"demolish_building":
+			var dem_res := BuildingDemolisher.designate_building_demolish(map.sim, map.scheduler, min_t, floor_id)
+			map.last_event_msg = String(dem_res.get("msg", ""))
 			return
 		"salvage_vehicle":
 			var vrect := Rect2i(min_t - Vector2i(1, 1), max_t - min_t + Vector2i(3, 3))

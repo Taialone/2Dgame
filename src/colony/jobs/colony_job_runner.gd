@@ -10,6 +10,8 @@ const Leadership = preload("res://src/colony/pawn/colony_leadership.gd")
 const Exploration = preload("res://src/colony/director/colony_exploration.gd")
 const BuildHaul = preload("res://src/colony/jobs/colony_job_build_haul.gd")
 const SpecialJobs = preload("res://src/colony/jobs/colony_job_special.gd")
+const RoleDirector = preload("res://src/colony/jobs/colony_role_director.gd")
+const BuildingDemolisher = preload("res://src/colony/building/building_demolisher.gd")
 
 static func has_tree_at(sim: WorldSimulation, tile: Vector2i, floor_id: int = 0) -> bool:
 	return JobScanner.has_tree_at(sim, tile, floor_id)
@@ -167,35 +169,36 @@ static func step_pawn_autonomous_job(
 		return result
 
 	var pawn_tile := pawn.get_tile_coords()
+	var role_dt: float = dt * RoleDirector.get_job_speed_multiplier(pawn, ticket.job_type)
 	match ticket.job_type:
 		JobTicket.JobType.CHOP_TREE:
-			return _step_chop_tree(pawn, ticket, pawn_tile, sim, callbacks, dt)
+			return _step_chop_tree(pawn, ticket, pawn_tile, sim, callbacks, role_dt)
 		JobTicket.JobType.DECONSTRUCT:
-			return _step_deconstruct(pawn, ticket, pawn_tile, sim, room_detector, physics_root, chunk_bodies, callbacks, dt)
+			return _step_deconstruct(pawn, ticket, pawn_tile, sim, room_detector, physics_root, chunk_bodies, callbacks, role_dt)
 		JobTicket.JobType.HAUL_ITEM:
-			return BuildHaul._step_haul_item(pawn, ticket, pawn_tile, sim, zones, dt, colonists_list)
+			return BuildHaul._step_haul_item(pawn, ticket, pawn_tile, sim, zones, role_dt, colonists_list)
 		JobTicket.JobType.CONSTRUCT_BLUEPRINT:
-			return BuildHaul._step_construct_blueprint(pawn, ticket, pawn_tile, sim, zones, blueprints, room_detector, physics_root, chunk_bodies, callbacks, dt)
+			return BuildHaul._step_construct_blueprint(pawn, ticket, pawn_tile, sim, zones, blueprints, room_detector, physics_root, chunk_bodies, callbacks, role_dt)
 		JobTicket.JobType.RESCUE_SURVIVOR:
-			return SpecialJobs._step_rescue_survivor(pawn, ticket, pawn_tile, sim, callbacks, dt)
+			return SpecialJobs._step_rescue_survivor(pawn, ticket, pawn_tile, sim, callbacks, role_dt)
 		JobTicket.JobType.PLANT_CROP:
-			return BuildHaul._step_plant_crop(pawn, ticket, pawn_tile, sim, zones, dt)
+			return BuildHaul._step_plant_crop(pawn, ticket, pawn_tile, sim, zones, role_dt)
 		JobTicket.JobType.HARVEST_CROP:
-			return BuildHaul._step_harvest_crop(pawn, ticket, pawn_tile, sim, zones, dt)
+			return BuildHaul._step_harvest_crop(pawn, ticket, pawn_tile, sim, zones, role_dt)
 		JobTicket.JobType.CRAFT_BILL:
-			return SpecialJobs._step_craft_bill(pawn, ticket, pawn_tile, sim, zones, bill_mgr, dt)
+			return SpecialJobs._step_craft_bill(pawn, ticket, pawn_tile, sim, zones, bill_mgr, role_dt)
 		JobTicket.JobType.CARRY_TO_BED:
 			return SpecialJobs._step_carry_to_bed(pawn, ticket, pawn_tile, sim, colonists_list)
 		JobTicket.JobType.TEND_PATIENT:
-			return SpecialJobs._step_tend_patient(pawn, ticket, pawn_tile, sim, zones, colonists_list, dt)
+			return SpecialJobs._step_tend_patient(pawn, ticket, pawn_tile, sim, zones, colonists_list, role_dt)
 		JobTicket.JobType.REFUEL_GENERATOR:
-			return SpecialJobs._step_refuel_generator(pawn, ticket, pawn_tile, sim, zones, dt)
+			return SpecialJobs._step_refuel_generator(pawn, ticket, pawn_tile, sim, zones, role_dt)
 		JobTicket.JobType.RESEARCH:
-			return SpecialJobs._step_research(pawn, ticket, sim, power_mgr, dt, colonists_list)
+			return SpecialJobs._step_research(pawn, ticket, sim, power_mgr, role_dt, colonists_list)
 		JobTicket.JobType.SALVAGE_VEHICLE:
-			return SpecialJobs._step_salvage_vehicle(pawn, ticket, pawn_tile, sim, callbacks, dt)
+			return SpecialJobs._step_salvage_vehicle(pawn, ticket, pawn_tile, sim, callbacks, role_dt)
 		JobTicket.JobType.SCAVENGE_BUILDING:
-			return SpecialJobs._step_scavenge_building(pawn, ticket, pawn_tile, sim, callbacks, dt)
+			return SpecialJobs._step_scavenge_building(pawn, ticket, pawn_tile, sim, callbacks, role_dt)
 		_:
 			return result
 
@@ -363,6 +366,7 @@ static func _step_deconstruct(
 				sim.spawn_ground_item(String(mat), refund, target_tile, floor_id)
 		else:
 			sim.spawn_ground_item("scrap", 4, target_tile, floor_id)
+		BuildingDemolisher.on_demolish_tile_completed(sim, ticket)
 		ticket.status = JobTicket.Status.COMPLETED
 		pawn.current_job_id = ""
 		pawn.state = ColonistPawn.State.IDLE

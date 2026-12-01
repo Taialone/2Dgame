@@ -351,6 +351,8 @@ static func draw_unified_roofs_detail(
 			var k := String(b["key"])
 			if seen.has(k):
 				continue
+			if map.sim != null and map.sim.streamer != null and bool((map.sim.streamer.entity_deltas.get(k, {}) as Dictionary).get("demolished", false)):
+				continue
 			seen[k] = true
 			var rect: Rect2 = b["bounds"] as Rect2
 			var cut_here := false

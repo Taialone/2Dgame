@@ -2,6 +2,8 @@ class_name WorldPortalManager
 extends RefCounted
 ## Manages building entrance portals and isolated floor_id=1 interior rooms.
 
+const BuildingAdapter = preload("res://src/colony/building/building_adapter.gd")
+
 
 static func is_in_supermarket_interior(map: Node2D) -> bool:
 	return not map.supermarket_interior.is_empty()
@@ -50,7 +52,51 @@ static func _ensure_supermarket_interior_chunk(map: Node2D, w: int, h: int, b_en
 					ch.set_tile(lx, ly, ChunkData.TileType.CRATE)
 
 	map.sim.streamer.loaded_chunks[cid] = ch
+	_populate_adapted_role_interior(map, ch, w, h, b_ent)
 	return ch
+
+
+static func _populate_adapted_role_interior(map: Node2D, ch: ChunkData, w: int, h: int, b_ent: Dictionary) -> void:
+	if b_ent.is_empty() or map.sim == null or map.sim.streamer == null:
+		return
+	var eid := String(b_ent.get("entity_id", ""))
+	if eid == "" or not map.sim.streamer.entity_deltas.has(eid):
+		return
+	var delta := map.sim.streamer.entity_deltas[eid] as Dictionary
+	var role := String(delta.get("adapted_role", ""))
+	if role == "":
+		return
+	var rid := String(map.sim.region_id)
+	var exit_t := Vector2i(w - 2, floori(float(h) * 0.5))
+	var spots: Array[Vector2i] = []
+	for pt: Vector2i in [
+		Vector2i(2, 2),
+		Vector2i(mini(4, w - 2), 2),
+		Vector2i(2, maxi(2, h - 3)),
+		Vector2i(mini(4, w - 2), maxi(2, h - 3)),
+	]:
+		if pt == exit_t or pt.x < 1 or pt.x >= w - 1 or pt.y < 1 or pt.y >= h - 1:
+			continue
+		if ch.get_tile(pt.x, pt.y) != ChunkData.TileType.FLOOR:
+			continue
+		if not map.sim.streamer.get_placed_structure(rid, pt.x, pt.y, 1).is_empty():
+			continue
+		if not spots.has(pt):
+			spots.append(pt)
+	if spots.is_empty():
+		return
+	var kinds: Array[int] = []
+	match role:
+		"clinic", "shelter":
+			kinds = [BlueprintManager.BuildableKind.BED, BlueprintManager.BuildableKind.BED, BlueprintManager.BuildableKind.STORAGE_CRATE]
+		"workshop":
+			kinds = [BlueprintManager.BuildableKind.WORKBENCH, BlueprintManager.BuildableKind.STORAGE_CRATE]
+		"warehouse":
+			kinds = [BlueprintManager.BuildableKind.STORAGE_CRATE, BlueprintManager.BuildableKind.STORAGE_CRATE]
+	for i in mini(kinds.size(), spots.size()):
+		BuildingAdapter._place_struct(map.sim, spots[i], 1, kinds[i])
+		if role == "warehouse" and map.zones != null:
+			map.zones.set_zone_tile(spots[i], ZoneManager.ZoneType.STOCKPILE, 1)
 
 
 static func _find_nearby_supermarket_entrance(map: Node2D, pawn_ref: ColonistPawn) -> Dictionary:

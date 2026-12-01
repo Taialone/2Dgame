@@ -64,6 +64,7 @@ var patrol_point_a: Vector2i = Vector2i(2147483647, 2147483647)
 var patrol_point_b: Vector2i = Vector2i(2147483647, 2147483647)
 var patrol_heading_b: bool = true
 var is_drafted: bool = false
+var is_escort: bool = false
 var is_selected: bool = false
 var palette_variant: int = 0
 
@@ -428,6 +429,7 @@ func to_dict() -> Dictionary:
 		"patrol_point_b": [patrol_point_b.x, patrol_point_b.y],
 		"patrol_heading_b": patrol_heading_b,
 		"is_drafted": is_drafted,
+		"is_escort": is_escort,
 		"palette_variant": palette_variant,
 		"hp": hp,
 		"max_hp": max_hp,
@@ -498,6 +500,7 @@ static func from_dict(data: Dictionary) -> ColonistPawn:
 		pawn.patrol_point_b = Vector2i(int(pb[0]), int(pb[1]))
 	pawn.patrol_heading_b = bool(data.get("patrol_heading_b", true))
 	pawn.is_drafted = bool(data.get("is_drafted", false))
+	pawn.is_escort = bool(data.get("is_escort", false))
 	pawn.player_controlled = false
 	pawn.hp = int(data.get("hp", 100))
 	pawn.max_hp = int(data.get("max_hp", 100))

@@ -50,9 +50,10 @@ func _init() -> void:
 
 func reset() -> void:
 	factions = {
-		"tram_yte_thu_duc": {"id": "tram_yte_thu_duc", "name": "Tram Y Te Thu Duc", "relation": 25, "specialty": "medkit"},
-		"cho_nong_san": {"id": "cho_nong_san", "name": "Cho Nong San DHQG", "relation": 15, "specialty": "food"},
-		"xuong_co_khi": {"id": "xuong_co_khi", "name": "Xuong Co Khi", "relation": 10, "specialty": "scrap"},
+		"tram_yte_thu_duc": {"id": "tram_yte_thu_duc", "name": "Red Cross Field Clinic", "relation": 25, "specialty": "medkit"},
+		"cho_nong_san": {"id": "cho_nong_san", "name": "Harvest Exchange", "relation": 15, "specialty": "food"},
+		"xuong_co_khi": {"id": "xuong_co_khi", "name": "Ironworks Salvage", "relation": 10, "specialty": "scrap"},
+		"ironjaw_raiders": {"id": "ironjaw_raiders", "name": "Ironjaw Raiders", "relation": -60, "hostile": true, "specialty": "ammo"},
 	}
 	active_expeditions.clear()
 	_next_exp_seq = 1

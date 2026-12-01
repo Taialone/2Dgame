@@ -58,6 +58,8 @@ static func capture_state(map: Node2D) -> Dictionary:
 		"bills": map.bills.to_dict(),
 		"power_mgr": map.power_mgr.to_dict(),
 		"factions_mgr": map.factions_mgr.to_dict(),
+		"settlement_mgr": map.settlement_mgr.to_dict(),
+		"workplace_mgr": map.workplace_mgr.to_dict(),
 		"storyteller": map.storyteller.to_dict(),
 		"exploration": map.exploration.to_dict(),
 		"progression": map.progression.to_dict(),
@@ -111,6 +113,11 @@ static func apply_state(map: Node2D, data: Dictionary) -> Dictionary:
 	map.bills.from_dict(data.get("bills", {}) as Dictionary)
 	map.power_mgr.from_dict(data.get("power_mgr", {}) as Dictionary)
 	map.factions_mgr.from_dict(data.get("factions_mgr", {}) as Dictionary)
+	if data.has("settlement_mgr"):
+		map.settlement_mgr.from_dict(data["settlement_mgr"] as Dictionary)
+		map.settlement_mgr.stamp_loaded_chunks(map.sim)
+	if data.has("workplace_mgr"):
+		map.workplace_mgr.from_dict(data["workplace_mgr"] as Dictionary)
 	map.storyteller.from_dict(data.get("storyteller", {}) as Dictionary)
 	map.exploration.from_dict(data.get("exploration", {}) as Dictionary)
 	map.progression.from_dict(data.get("progression", {}) as Dictionary)
