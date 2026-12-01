@@ -96,7 +96,7 @@ static func step_pawn_needs(
 	var morale_target: float = float(mood_info.get("target", 78.0))
 	pawn.morale = clampf(move_toward(pawn.morale, morale_target, dt * 0.8), 0.0, 100.0)
 
-	if pawn.is_drafted or pawn.player_controlled or pawn.state == ColonistPawn.State.FIGHTING:
+	if pawn.is_drafted or pawn.player_controlled or pawn.state == ColonistPawn.State.FIGHTING or (pawn.is_leader and bool(pawn.get_meta("lock_player_only", false))):
 		return {"override_work": false, "event_msg": ""}
 
 	# 1. Urgent Need: Eat food

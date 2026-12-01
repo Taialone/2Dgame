@@ -32,9 +32,29 @@ const ROLES: Dictionary = {
 
 
 static func find_building_at_tile(sim: WorldSimulation, tile: Vector2i, floor_id: int = 0) -> Dictionary:
-	if sim == null:
+	if sim == null or sim.streamer == null:
 		return {}
-	return sim.get_building_at(WorldPosition.from_meters(sim.region_id, float(tile.x) + 0.5, float(tile.y) + 0.5, floor_id))
+	var direct := sim.get_building_at(WorldPosition.from_meters(sim.region_id, float(tile.x) + 0.5, float(tile.y) + 0.5, floor_id))
+	if not direct.is_empty():
+		return direct
+	# Support solid-exterior portal buildings (WALL footprint on floor_id=0) and isometric roof-click tolerance (+1 tile)
+	var fallback: Dictionary = {}
+	for ch_raw: Variant in sim.streamer.loaded_chunks.values():
+		var ch := ch_raw as ChunkData
+		if ch == null or ch.key.floor_id != floor_id:
+			continue
+		for ent: Dictionary in ch.entities:
+			var kind_or_role := String(ent.get("kind", ent.get("role", "")))
+			if kind_or_role != "building":
+				continue
+			var rect := _building_bounds_rect(ent)
+			if rect.size.x <= 0 or rect.size.y <= 0:
+				continue
+			if rect.has_point(tile):
+				return ent
+			if fallback.is_empty() and rect.grow(1).has_point(tile):
+				fallback = ent
+	return fallback
 
 
 static func _building_bounds_rect(building: Dictionary) -> Rect2i:
@@ -126,18 +146,37 @@ static func adapt_building(map: Node2D, building: Dictionary, role: String, floo
 	for ty in range(rect.position.y, rect.end.y):
 		for tx in range(rect.position.x, rect.end.x):
 			var t := Vector2i(tx, ty)
+			if map.zones.get_zone_at(t, floor_id) == ZoneManager.ZoneType.NONE:
+				map.zones.set_zone_tile(t, ZoneManager.ZoneType.HOME, floor_id)
 			var tt: int = map.sim.streamer.get_tile_at(map.sim.region_id, tx, ty, floor_id)
-			if tt == ChunkData.TileType.FLOOR or tt == ChunkData.TileType.GRASS:
-				if map.zones.get_zone_at(t, floor_id) == ZoneManager.ZoneType.NONE:
-					map.zones.set_zone_tile(t, ZoneManager.ZoneType.HOME, floor_id)
-				if map.sim.streamer.get_placed_structure(map.sim.region_id, tx, ty, floor_id).is_empty():
-					interior.append(t)
+			if (tt == ChunkData.TileType.FLOOR or tt == ChunkData.TileType.GRASS) and map.sim.streamer.get_placed_structure(map.sim.region_id, tx, ty, floor_id).is_empty():
+				interior.append(t)
+
+	var portal_tile := Vector2i(2147483647, 2147483647)
+	var b_meta: Dictionary = building.get("meta", {}) as Dictionary
+	if b_meta.has("entrance_tile"):
+		var et_raw := b_meta["entrance_tile"] as Vector2i
+		if et_raw.x > -900000:
+			portal_tile = et_raw
+	if portal_tile.x == 2147483647:
+		portal_tile = Vector2i(rect.end.x, rect.position.y + floori(float(rect.size.y) * 0.5))
 
 	if role == "warehouse":
-		for i in mini(6, interior.size()):
-			map.zones.set_zone_tile(interior[i], ZoneManager.ZoneType.STOCKPILE, floor_id)
 		if not interior.is_empty():
+			for i in mini(6, interior.size()):
+				map.zones.set_zone_tile(interior[i], ZoneManager.ZoneType.STOCKPILE, floor_id)
 			_place_struct(map.sim, interior[0], floor_id, BlueprintManager.BuildableKind.STORAGE_CRATE)
+		else:
+			# Solid-exterior 2-layer building: expose Warehouse depot at entrance_tile so NPCs haul/withdraw at the door
+			var depot_spots: Array[Vector2i] = []
+			for cand: Vector2i in [portal_tile, portal_tile + Vector2i(0, 1), portal_tile + Vector2i(0, -1), portal_tile + Vector2i(1, 0)]:
+				var ct: int = map.sim.streamer.get_tile_at(map.sim.region_id, cand.x, cand.y, floor_id)
+				if ct == ChunkData.TileType.GRASS or ct == ChunkData.TileType.ROAD or ct == ChunkData.TileType.FLOOR:
+					depot_spots.append(cand)
+			if depot_spots.is_empty():
+				depot_spots.append(portal_tile)
+			for ds: Vector2i in depot_spots:
+				map.zones.set_zone_tile(ds, ZoneManager.ZoneType.STOCKPILE, floor_id)
 	elif role == "shelter" or role == "clinic":
 		for i in mini(2, interior.size()):
 			_place_struct(map.sim, interior[i], floor_id, BlueprintManager.BuildableKind.BED)

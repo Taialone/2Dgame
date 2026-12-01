@@ -26,6 +26,9 @@ static func enter_field_mode(map: Node2D) -> void:
 	map.colony_hud.selected_tool_id = ""
 	map.colony_hud.show_people_tab = false
 	map.placement = ""
+	var ldr := Leadership.find_leader(map.colonists)
+	if ldr != null:
+		ldr.set_meta("lock_player_only", true)
 	if not map.commander_mode:
 		toggle_commander_mode(map)
 	map.queue_redraw()
@@ -327,6 +330,8 @@ static func handle_key_input(map: Node2D, event: InputEvent) -> void:
 		KEY_L:
 			if event.ctrl_pressed:
 				map.load_game()
+			elif map.colony_hud.field_mode:
+				toggle_commander_overlay(map)
 			else:
 				toggle_commander_mode(map)
 		KEY_TAB:

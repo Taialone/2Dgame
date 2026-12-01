@@ -7,23 +7,7 @@ const MAX_WALL_TICKETS_PER_CLICK := 32
 
 
 static func _find_any_building_at_tile(sim: WorldSimulation, tile: Vector2i, floor_id: int) -> Dictionary:
-	var direct := BuildingAdapter.find_building_at_tile(sim, tile, floor_id)
-	if not direct.is_empty():
-		return direct
-	if sim == null or sim.streamer == null:
-		return {}
-	for ch_raw: Variant in sim.streamer.loaded_chunks.values():
-		var ch := ch_raw as ChunkData
-		if ch == null or ch.key.floor_id != floor_id:
-			continue
-		for ent: Dictionary in ch.entities:
-			var kind_or_role := String(ent.get("kind", ent.get("role", "")))
-			if kind_or_role != "building":
-				continue
-			var rect := BuildingAdapter._building_bounds_rect(ent)
-			if rect.size.x > 0 and rect.size.y > 0 and rect.has_point(tile):
-				return ent
-	return {}
+	return BuildingAdapter.find_building_at_tile(sim, tile, floor_id)
 
 
 static func designate_building_demolish(

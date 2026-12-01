@@ -262,5 +262,44 @@ func _init() -> void:
 	Controls.handle_mouse_input(scene, rmb)
 	_assert(not scene.pawn.is_drafted, "Right-click in Field Mode must not draft direct-controlled pawn")
 
+	# Pressing B then L in Field Mode must not make Leader auto-chop trees
+	var ev_b := InputEventKey.new()
+	ev_b.physical_keycode = KEY_B
+	ev_b.pressed = true
+	Controls.handle_key_input(scene, ev_b)
+	_assert(scene.colony_hud.commander_overlay_open, "B opens Commander Overlay in Field Mode")
+	var ev_l := InputEventKey.new()
+	ev_l.physical_keycode = KEY_L
+	ev_l.pressed = true
+	Controls.handle_key_input(scene, ev_l)
+	_assert(not scene.colony_hud.commander_overlay_open and scene.commander_mode, "L stays synced with Commander Overlay in Field Mode")
+	scene._step_colonist(0.1)
+	_assert(scene.pawn.current_job_id == "", "Leader in Field Mode must not auto-claim chop jobs")
+	scene.pawn.hunger = 10.0
+	scene.pawn.rest = 10.0
+	scene.sim.spawn_ground_item("meal", 1, scene.pawn.get_tile_coords() + Vector2i(2, 0), 0)
+	Controls.handle_key_input(scene, ev_b)
+	scene._step_colonist(0.1)
+	_assert(scene.pawn.nav_path_tiles.is_empty() and scene.pawn.state != ColonistPawn.State.SLEEPING, "Leader locked to WASD must never auto-walk for needs even when Commander Overlay is open")
+	Controls.handle_key_input(scene, ev_b)
+
+	# Solid-exterior Warehouse adapt sets walkable Stockpile depot at entrance_tile
+	var wh_eid := "solid_wh_test"
+	var wh_tx := base_tile.x + 15
+	var wh_ty := base_tile.y
+	var wh_ent_tile := Vector2i(wh_tx + 2, wh_ty)
+	sim.streamer.set_tile_override(sim.region_id, wh_tx, wh_ty, 0, ChunkData.TileType.WALL)
+	sim.streamer.set_tile_override(sim.region_id, wh_tx + 1, wh_ty, 0, ChunkData.TileType.WALL)
+	sim.streamer.set_tile_override(sim.region_id, wh_ent_tile.x, wh_ent_tile.y, 0, ChunkData.TileType.GRASS)
+	sim.spawn_ground_item("wood", 12, scene.pawn.get_tile_coords(), 0)
+	var wh_res: Dictionary = BuildingAdapter.adapt_building(scene, {
+		"entity_id": wh_eid,
+		"kind": "building",
+		"bounds": Rect2i(wh_tx, wh_ty, 2, 1),
+		"meta": {"entrance_tile": wh_ent_tile},
+	}, "warehouse", 0)
+	_assert(bool(wh_res.get("ok", false)), "Adapting solid-exterior building to Warehouse should succeed")
+	_assert(scene.zones.get_zone_at(wh_ent_tile, 0) == ZoneManager.ZoneType.STOCKPILE, "Solid-exterior Warehouse should place Stockpile depot at entrance_tile")
+
 	print("AFTERMATH DIRECTION TEST PASSED")
 	quit(0)
