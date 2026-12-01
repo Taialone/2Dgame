@@ -43,6 +43,8 @@ func sync_with_loaded_chunks(sim: WorldSimulation, safe_spawn_pos: WorldPosition
 	var loaded := sim.streamer.loaded_chunks
 
 	for i in range(zombies.size() - 1, -1, -1):
+		if bool(zombies[i].get("is_boss", false)):
+			continue
 		var cid := String(zombies[i]["chunk_id"])
 		if not loaded.has(cid):
 			zombies.remove_at(i)
@@ -55,13 +57,15 @@ func sync_with_loaded_chunks(sim: WorldSimulation, safe_spawn_pos: WorldPosition
 		if spawned_chunks.has(cid):
 			continue
 		var chunk := loaded[cid] as ChunkData
-		if chunk == null or chunk.key.chebyshev_distance(p_ck) > 2:
+		if chunk == null or chunk.key.floor_id != 0 or chunk.key.chebyshev_distance(p_ck) > 2:
 			continue
 		spawned_chunks[cid] = true
 		_spawn_for_chunk(sim, chunk, safe_spawn_pos)
 
 
 func _spawn_for_chunk(sim: WorldSimulation, chunk: ChunkData, safe_spawn_pos: WorldPosition) -> void:
+	if chunk.key.floor_id != 0:
+		return
 	var base_tx := chunk.key.cx * ChunkData.SIZE
 	var base_ty := chunk.key.cy * ChunkData.SIZE
 	var h := _hash3(chunk.key.cx, chunk.key.cy, 913)
@@ -118,6 +122,9 @@ func update(sim: WorldSimulation, delta: float, player_indoors: bool) -> bool:
 		var hc := float(z["hit_cd"])
 		if hc > 0.0:
 			z["hit_cd"] = maxf(0.0, hc - delta)
+		var atk_t := float(z.get("attack_anim_timer", 0.0))
+		if atk_t > 0.0:
+			z["attack_anim_timer"] = maxf(0.0, atk_t - delta)
 
 		var dx_m := float(p_pos.east_mm - zpos.east_mm) / float(WorldPosition.TILE_MM)
 		var dy_m := float(p_pos.north_mm - zpos.north_mm) / float(WorldPosition.TILE_MM)
@@ -136,7 +143,9 @@ func update(sim: WorldSimulation, delta: float, player_indoors: bool) -> bool:
 			speed = CHASE_SPEED_MPS
 			if dist <= ATTACK_RANGE_M and float(z["hit_cd"]) <= 0.0:
 				z["hit_cd"] = 1.1
-				player_hp = maxi(0, player_hp - 12)
+				z["attack_anim_timer"] = 0.56
+				var dmg_mult := int(z.get("damage_mult", 1))
+				player_hp = maxi(0, player_hp - 12 * dmg_mult)
 				hit_flash_timer = 0.25
 				if player_hp == 0:
 					player_hp = 100
@@ -216,6 +225,10 @@ func update_colony(
 		var hc := float(z.get("hit_cd", 0.0))
 		if hc > 0.0:
 			z["hit_cd"] = maxf(0.0, hc - delta)
+		var atk_t := float(z.get("attack_anim_timer", 0.0))
+		if atk_t > 0.0:
+			z["attack_anim_timer"] = maxf(0.0, atk_t - delta)
+			any_moved = true
 		var tc := float(z.get("trap_cd", 0.0))
 		if tc > 0.0:
 			z["trap_cd"] = maxf(0.0, tc - delta)
@@ -272,12 +285,15 @@ func update_colony(
 					events.append(String(tower_breach.get("msg", "")))
 			elif not on_tower and dist <= ATTACK_RANGE_M and float(z["hit_cd"]) <= 0.0:
 				z["hit_cd"] = 1.1
-				var dmg := 8 if CombatResolver.has_sandbag_cover(sim, target_tile, target_pawn.pos.floor_id) else 12
+				z["attack_anim_timer"] = 0.56
+				var dmg_mult := int(z.get("damage_mult", 1))
+				var dmg := (8 if CombatResolver.has_sandbag_cover(sim, target_tile, target_pawn.pos.floor_id) else 12) * dmg_mult
 				target_pawn.take_damage(dmg)
 				player_hp = (colonists[0] as ColonistPawn).hp
 				hit_flash_timer = 0.25
 				if target_pawn.downed:
-					events.append("%s was downed by a zombie!" % target_pawn.display_name)
+					var zlabel := String(z.get("display_name", "a zombie"))
+					events.append("%s was downed by %s!" % [target_pawn.display_name, zlabel])
 		elif float(z.get("noise_timer", 0.0)) > 0.0 and z.has("noise_pos"):
 			var npos := z["noise_pos"] as WorldPosition
 			var ndx := float(npos.east_mm - zpos.east_mm) / float(WorldPosition.TILE_MM)
@@ -376,6 +392,8 @@ func shove_nearby(sim: WorldSimulation, target_id: String = "") -> Dictionary:
 
 
 func spawn_wave_near_player(sim: WorldSimulation, count: int = 4) -> int:
+	if sim == null or sim.player_pos == null or sim.player_pos.floor_id != 0:
+		return 0
 	var p_tile := sim.player_pos.to_tile_coords()
 	var added := 0
 	for a in range(count * 8):
@@ -410,7 +428,7 @@ func spawn_wave_near_player(sim: WorldSimulation, count: int = 4) -> int:
 
 
 func spawn_raid_wave(sim: WorldSimulation, target_pos: WorldPosition, count: int = 4) -> int:
-	if sim == null or target_pos == null:
+	if sim == null or target_pos == null or target_pos.floor_id != 0:
 		return 0
 	var p_tile := target_pos.to_tile_coords()
 	var added := 0
@@ -470,7 +488,44 @@ static func _has_line_of_sight(sim: WorldSimulation, a: WorldPosition, b: WorldP
 	return CombatResolver.has_line_of_sight(sim, a, b)
 
 
-static func _can_stand_at(sim: WorldSimulation, east_mm: int, north_mm: int, floor_id: int) -> bool:
+func ensure_market_boss(sim: WorldSimulation, market_entity_id: String, sz: Vector2i) -> Dictionary:
+	if sim == null or sim.streamer == null or market_entity_id == "":
+		return {}
+	var boss_id := "market_boss:" + market_entity_id
+	if killed_ids.has(boss_id) or bool(sim.streamer.get_entity_delta(boss_id).get("killed", false)):
+		return {}
+	for z: Dictionary in zombies:
+		if String(z.get("id", "")) == boss_id:
+			return z
+	var bx := float(floori(float(sz.x) * 0.45)) + 0.5
+	var by := float(floori(float(sz.y) * 0.5)) + 0.5
+	var bpos := WorldPosition.from_meters(sim.region_id, bx, by, 1)
+	if not _can_stand_at(sim, bpos.east_mm, bpos.north_mm, 1):
+		bpos = WorldPosition.from_meters(sim.region_id, float(maxi(2, sz.x - 4)) + 0.5, by, 1)
+	var boss_hp := ZOMBIE_MAX_HP * 8
+	var boss := {
+		"id": boss_id,
+		"boss_id": market_entity_id,
+		"is_boss": true,
+		"display_name": "Cashier #0",
+		"chunk_id": ChunkKey.new(sim.region_id, 0, 0, 1).to_id(),
+		"pos": bpos,
+		"variant": 0,
+		"hp": boss_hp,
+		"max_hp": boss_hp,
+		"damage_mult": 8,
+		"no_knockback": true,
+		"facing": Vector2(1.0, 0.0),
+		"state": "wander",
+		"wander_dir": Vector2(1.0, 0.0),
+		"wander_timer": 1.5,
+		"hit_cd": 0.0,
+	}
+	zombies.append(boss)
+	return boss
+
+
+func _can_stand_at(sim: WorldSimulation, east_mm: int, north_mm: int, floor_id: int) -> bool:
 	return CombatResolver.can_stand_at(sim, east_mm, north_mm, floor_id)
 
 

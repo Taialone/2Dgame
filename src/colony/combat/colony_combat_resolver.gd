@@ -156,7 +156,7 @@ static func colonist_attack_nearest(
 
 	z["hp"] = int(z["hp"]) - dmg
 	z["state"] = "chase"
-	if kb_mm > 0 and best_dist > 0.05:
+	if kb_mm > 0 and best_dist > 0.05 and not bool(z.get("no_knockback", false)) and not bool(z.get("is_boss", false)):
 		var steps := 2 if kb_mm > 1000 else 1
 		var seg_kb := float(kb_mm) / float(steps)
 		for _ks in steps:
@@ -170,7 +170,10 @@ static func colonist_attack_nearest(
 	var defeated := int(z["hp"]) <= 0
 	var to_pos := zpos.duplicate_pos()
 	if defeated:
-		killed_ids[String(z["id"])] = true
+		var zid := String(z["id"])
+		killed_ids[zid] = true
+		if bool(z.get("is_boss", false)) and sim != null and sim.streamer != null:
+			sim.streamer.set_entity_delta(zid, {"killed": true})
 		zombies.remove_at(best_idx)
 	return {
 		"hit": true,

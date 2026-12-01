@@ -482,12 +482,18 @@ static func draw_isometric_atlas(
 				"rot_m": p_rot,
 			})
 	for zi in map.zombie_mgr.zombies.size():
-		if in_supermarket_interior:
-			break
 		var z: Dictionary = map.zombie_mgr.zombies[zi]
 		var zpos := z["pos"] as WorldPosition
-		if expl != null and expl.enabled and not expl.is_tile_visible(zpos.to_tile_coords()):
-			continue
+		if in_supermarket_interior:
+			if zpos.floor_id != floor_id or not bool(z.get("is_boss", false)):
+				continue
+			if String(z.get("boss_id", "")) != String(map.supermarket_interior.get("entity_id", "")):
+				continue
+		else:
+			if zpos.floor_id != floor_id:
+				continue
+			if expl != null and expl.enabled and not expl.is_tile_visible(zpos.to_tile_coords()):
+				continue
 		var z_local: Vector2 = map.sim.floating_origin.world_to_local_meters(zpos)
 		var z_rot: Vector2 = map._rotate_local(z_local)
 		var z_scr: Vector2 = map._world_m_to_screen(z_local, cam_local, center_px)

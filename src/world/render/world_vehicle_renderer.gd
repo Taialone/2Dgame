@@ -8,6 +8,90 @@ const ACTOR_SCALE := 0.64
 const CAR_SCALE := 1.48
 const MOTO_SCALE := 1.48
 const GRAVE_SCALE := 0.72
+const BOSS_ZOMBIE_FRAMES := {
+	"south": [
+		preload("res://assets/pixel/actors/zombie_boss_2x/south/frame_000.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/south/frame_001.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/south/frame_002.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/south/frame_003.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/south/frame_004.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/south/frame_005.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/south/frame_006.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/south/frame_007.png"),
+	],
+	"east": [
+		preload("res://assets/pixel/actors/zombie_boss_2x/east/frame_000.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/east/frame_001.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/east/frame_002.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/east/frame_003.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/east/frame_004.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/east/frame_005.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/east/frame_006.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/east/frame_007.png"),
+	],
+	"north": [
+		preload("res://assets/pixel/actors/zombie_boss_2x/north/frame_000.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/north/frame_001.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/north/frame_002.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/north/frame_003.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/north/frame_004.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/north/frame_005.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/north/frame_006.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/north/frame_007.png"),
+	],
+	"west": [
+		preload("res://assets/pixel/actors/zombie_boss_2x/west/frame_000.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/west/frame_001.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/west/frame_002.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/west/frame_003.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/west/frame_004.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/west/frame_005.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/west/frame_006.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/west/frame_007.png"),
+	],
+}
+const BOSS_ZOMBIE_ATTACK_FRAMES := {
+	"south": [
+		preload("res://assets/pixel/actors/zombie_boss_2x/attack/south/frame_000.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/attack/south/frame_001.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/attack/south/frame_002.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/attack/south/frame_003.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/attack/south/frame_004.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/attack/south/frame_005.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/attack/south/frame_006.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/attack/south/frame_007.png"),
+	],
+	"east": [
+		preload("res://assets/pixel/actors/zombie_boss_2x/attack/east/frame_000.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/attack/east/frame_001.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/attack/east/frame_002.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/attack/east/frame_003.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/attack/east/frame_004.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/attack/east/frame_005.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/attack/east/frame_006.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/attack/east/frame_007.png"),
+	],
+	"north": [
+		preload("res://assets/pixel/actors/zombie_boss_2x/attack/north/frame_000.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/attack/north/frame_001.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/attack/north/frame_002.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/attack/north/frame_003.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/attack/north/frame_004.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/attack/north/frame_005.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/attack/north/frame_006.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/attack/north/frame_007.png"),
+	],
+	"west": [
+		preload("res://assets/pixel/actors/zombie_boss_2x/attack/west/frame_000.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/attack/west/frame_001.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/attack/west/frame_002.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/attack/west/frame_003.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/attack/west/frame_004.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/attack/west/frame_005.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/attack/west/frame_006.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/attack/west/frame_007.png"),
+	],
+}
 
 
 static func _vehicle_draw_scale(tex: Texture2D, tex_id: String, zoom_level: float) -> float:
@@ -217,6 +301,41 @@ static func draw_iso_actor_entry(map: Node2D, entry: Dictionary) -> void:
 	var z_metric_dir := z["facing"] as Vector2
 	var z_rot_dir: Vector2 = map._rotate_local(z_metric_dir)
 	var z_scr_dir := FloatingOrigin.meters_to_iso(z_rot_dir)
+	var is_boss := bool(z.get("is_boss", false))
+	if is_boss:
+		var b_dir := "east" if z_scr_dir.x >= 0.0 else "west"
+		if absf(z_scr_dir.x) < absf(z_scr_dir.y) * 0.82:
+			b_dir = "south" if z_scr_dir.y > 0.0 else "north"
+		var atk_t := float(z.get("attack_anim_timer", 0.0))
+		var btex: Texture2D = null
+		if atk_t > 0.0:
+			var atk_prog := clampf(1.0 - (atk_t / 0.56), 0.0, 0.999)
+			var atk_idx := clampi(int(floor(atk_prog * 8.0)), 0, 7)
+			var atk_list: Array = BOSS_ZOMBIE_ATTACK_FRAMES.get(b_dir, BOSS_ZOMBIE_ATTACK_FRAMES["south"]) as Array
+			btex = atk_list[atk_idx] as Texture2D
+		else:
+			var b_rate := 9.0 if String(z.get("state", "")) == "chase" else 5.5
+			var b_frame := int(floor(map.elapsed * b_rate + float(idx) * 0.43)) % 8
+			var b_list: Array = BOSS_ZOMBIE_FRAMES.get(b_dir, BOSS_ZOMBIE_FRAMES["south"]) as Array
+			btex = b_list[b_frame] as Texture2D
+		if btex != null:
+			var bscale := ACTOR_SCALE * 1.5 * float(map.zoom_level)
+			var bsz := Vector2(btex.get_width(), btex.get_height()) * bscale
+			var bdst := Rect2(Vector2(-bsz.x * 0.5, -(bsz.y * 0.80)), bsz)
+			map.draw_set_transform(z_scr, 0.0, Vector2.ONE)
+			map.draw_texture_rect(btex, bdst, false)
+			map.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		var bname := String(z.get("display_name", "Cashier #0"))
+		var head_off := 118.0 * float(map.zoom_level)
+		map.draw_string(map.font, z_scr + Vector2(-34.0, -head_off), bname, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("ffd84d"))
+		var bmax := maxi(1, int(z.get("max_hp", WorldZombieManager.ZOMBIE_MAX_HP * 8)))
+		var bhp := clampi(int(z["hp"]), 0, bmax)
+		var bbw := 34.0 * float(map.zoom_level)
+		var bbx := z_scr.x - bbw * 0.5
+		var bby := z_scr.y - head_off + 5.0
+		map.draw_rect(Rect2(bbx, bby, bbw, 3.5 * float(map.zoom_level)), Color(0.1, 0.1, 0.1, 0.9))
+		map.draw_rect(Rect2(bbx, bby, bbw * float(bhp) / float(bmax), 3.5 * float(map.zoom_level)), Color("e6a952"))
+		return
 	var dir_name := "side"
 	if absf(z_scr_dir.x) < absf(z_scr_dir.y) * 0.82:
 		dir_name = "front" if z_scr_dir.y > 0.0 else "back"

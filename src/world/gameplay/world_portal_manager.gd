@@ -193,6 +193,8 @@ static func try_toggle_supermarket_portal(map: Node2D, pawn_ref: ColonistPawn) -
 	if pawn_ref == map.pawn:
 		map.facing_dir = pawn_ref.facing
 	map.sim.player_pos = pawn_ref.pos.duplicate_pos()
+	if arch == "supermarket_vn" and map.zombie_mgr != null:
+		map.zombie_mgr.ensure_market_boss(map.sim, String(b_ent.get("entity_id", "")), sz)
 	map.camera_focus_world_pos = center_pos.duplicate_pos()
 	map.zoom_level = int_zoom
 	map.target_zoom_level = int_zoom
