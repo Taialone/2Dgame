@@ -1,1 +1,2 @@
 data/packs/vietnam_vectors.bin filter=lfs diff=lfs merge=lfs -text
+*.import text eol=lf

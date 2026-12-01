@@ -103,6 +103,7 @@ Use the 4 building base corners to set `bld_lx`, `bld_ly`, `bld_w`, `bld_h`, and
    - If any colonist is behind and within `4.5 m` of the building (`a_rot.x >= rot_min_x - 4.5 and a_rot.y <= rot_max_y + 4.5`), draw `_building.png` at **`alpha = 0.36`** (matching trees).
    - Draw all remaining front-actors **after** `_building.png`.
 4. **When inside (`floor_id = 1`):**
+   - Tham chiếu 3 bảng màu chuẩn (`damp_concrete_rust`, `tropical_monsoon_decay`, `cold_overcast_ruin`) trong [APOCALYPSE_PALETTES.md](../../../docs/APOCALYPSE_PALETTES.md) để đồng bộ sàn, tường, nội thất và item.
    - Read `floor_id` from `supermarket_interior` at the start of `draw_isometric_atlas`.
    - Keep `unrescued_surv` strictly typed (`var unrescued_surv: Array[Dictionary] = []`, then `if not in_supermarket_interior:` assign) — never use an untyped `[] if ... else ...` ternary, which throws a GDScript runtime error in `_draw()` and aborts actor rendering.
    - Hide exterior `ground_rid`/`obj_rid`, fill `#080b0e`, draw bright interior floor tiles (`#e4e9ee` / `#d6dde4`) + perimeter walls + `[E] Exit` + interior actors, and skip `draw_fog_of_war_iso` and the `is_night()` dark overlay.
