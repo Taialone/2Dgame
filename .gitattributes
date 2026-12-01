@@ -1,2 +1,27 @@
+# Enforce LF line endings for Godot & cross-platform text files so Godot's
+# editor/--import never causes spurious CRLF/LF diffs on Windows (GitHub Desktop).
+* text=auto eol=lf
+*.gd text eol=lf
+*.tscn text eol=lf
+*.tres text eol=lf
+*.import text eol=lf
+*.uid text eol=lf
+*.godot text eol=lf
+*.cfg text eol=lf
+*.json text eol=lf
+*.md text eol=lf
+*.py text eol=lf
+*.sh text eol=lf
+
+# Windows scripts
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# Binary / LFS assets
+*.png binary
+*.jpg binary
+*.wav binary
+*.bin binary
 data/packs/vietnam_vectors.bin filter=lfs diff=lfs merge=lfs -text
 *.import text eol=lf
