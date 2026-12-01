@@ -824,7 +824,7 @@ static func _parcelize_residential_block(
 ) -> bool:
 	var h_base := absi(b_id.hash())
 	# Occasionally place 1 compact neighborhood supermarket on huge blocks (>= 420 m^2)
-	if poly_area >= 420.0 and (h_base % 10) == 0:
+	if poly_area >= 420.0 and (h_base % 4) == 0:
 		var sm_w := clampi(roundi((max_v.x - min_v.x) * 0.55), 14, 18)
 		var sm_h := clampi(roundi((max_v.y - min_v.y) * 0.55), 12, 16)
 		var cx_m := roundi((min_v.x + max_v.x) * 0.5 - float(sm_w) * 0.5)

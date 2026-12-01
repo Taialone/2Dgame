@@ -109,6 +109,10 @@ var _roof_mesh_visible: ArrayMesh = null
 var _roof_mesh_explored: ArrayMesh = null
 var _roof_mesh_unexplored: ArrayMesh = null
 var _roof_mesh_occluded: ArrayMesh = null
+var _roof_supermarket_sprites: Array[Dictionary] = []
+var _sm_interior_mesh: ArrayMesh = null
+var _sm_interior_sig: Array = []
+var supermarket_interior: Dictionary = {}
 var _roof_cached_occ_count: int = 0
 var _fog_cache_sig: Array = []
 var _fog_mesh: ArrayMesh = null
@@ -215,6 +219,9 @@ func _clear_chunk_render_cache() -> void:
 	_roof_mesh_explored = null
 	_roof_mesh_unexplored = null
 	_roof_mesh_occluded = null
+	_roof_supermarket_sprites.clear()
+	_sm_interior_mesh = null
+	_sm_interior_sig.clear()
 	_roof_cached_occ_count = 0
 	_fog_cache_sig.clear()
 	_fog_mesh = null
@@ -334,6 +341,117 @@ func _invalidate_chunk_cache(cid: String) -> void:
 	terrain_cache_key.clear()
 	minimap.mark_dirty()
 	queue_redraw()
+
+
+func is_in_supermarket_interior() -> bool:
+	return not supermarket_interior.is_empty()
+
+
+func _ensure_supermarket_interior_chunk(w: int, h: int) -> ChunkData:
+	var rid := String(sim.region_id)
+	var int_ck := ChunkKey.new(rid, 0, 0, 1)
+	var cid := int_ck.to_id()
+	var ch := ChunkData.new(int_ck, ChunkData.TileType.WALL)
+	for ty in range(1, h - 1):
+		for tx in range(1, w - 1):
+			ch.set_tile(tx, ty, ChunkData.TileType.FLOOR)
+	var exit_y := floori(float(h) * 0.5)
+	ch.set_tile(w - 1, exit_y, ChunkData.TileType.DOOR_OPEN)
+	sim.streamer.loaded_chunks[cid] = ch
+	return ch
+
+
+func _find_nearby_supermarket_entrance(pawn_ref: ColonistPawn) -> Dictionary:
+	if pawn_ref == null or sim == null or sim.streamer == null:
+		return {}
+	var pt := pawn_ref.get_tile_coords()
+	var best_ent: Dictionary = {}
+	var best_d := 2.4
+	for ch_raw: Variant in sim.streamer.loaded_chunks.values():
+		var ch := ch_raw as ChunkData
+		if ch == null or ch.key.floor_id != 0:
+			continue
+		for ent: Dictionary in ch.entities:
+			if String(ent.get("role", ent.get("kind", ""))) != "building":
+				continue
+			var meta: Dictionary = ent.get("meta", {}) as Dictionary
+			if String(meta.get("archetype", "")) != "supermarket_vn" or not meta.has("entrance_tile"):
+				continue
+			var et := meta["entrance_tile"] as Vector2i
+			var d := Vector2(pt).distance_to(Vector2(et))
+			if d <= best_d:
+				best_d = d
+				best_ent = ent
+	return best_ent
+
+
+func try_toggle_supermarket_portal(pawn_ref: ColonistPawn) -> bool:
+	if pawn_ref == null or pawn_ref.downed or sim == null or sim.streamer == null:
+		return false
+	if is_in_supermarket_interior():
+		var exit_t: Vector2i = supermarket_interior.get("exit_tile", Vector2i(12, 10)) as Vector2i
+		if Vector2(pawn_ref.get_tile_coords()).distance_to(Vector2(exit_t)) <= 2.4:
+			var ret_pos := supermarket_interior.get("return_pos") as WorldPosition
+			var prev_zoom := float(supermarket_interior.get("prev_zoom", 1.0))
+			supermarket_interior.clear()
+			zoom_level = prev_zoom
+			target_zoom_level = prev_zoom
+			_zoom_animating = false
+			if ret_pos != null:
+				pawn_ref.pos = ret_pos.duplicate_pos()
+				pawn_ref.clear_navigation()
+				pawn_ref.set_meta("facing_metric", Vector2(1.0, 0.0))
+				pawn_ref.facing = FloatingOrigin.meters_to_iso(_rotate_local(Vector2(1.0, 0.0))).normalized()
+				if pawn_ref == pawn:
+					facing_dir = pawn_ref.facing
+				sim.player_pos = ret_pos.duplicate_pos()
+				camera_focus_world_pos = ret_pos.duplicate_pos()
+			_sm_interior_mesh = null
+			_sm_interior_sig.clear()
+			last_event_msg = "Exited Supermarket"
+			_refresh_window()
+			queue_redraw()
+			return true
+		return false
+
+	var b_ent := _find_nearby_supermarket_entrance(pawn_ref)
+	if b_ent.is_empty():
+		return false
+	var meta: Dictionary = b_ent.get("meta", {}) as Dictionary
+	var sz: Vector2i = meta.get("interior_size", Vector2i(14, 20)) as Vector2i
+	var int_zoom: float = float(meta.get("interior_zoom", 1.15))
+	_ensure_supermarket_interior_chunk(sz.x, sz.y)
+	var exit_y := floori(float(sz.y) * 0.5)
+	var exit_tile := Vector2i(sz.x - 2, exit_y)
+	var door_tile := Vector2i(sz.x - 1, exit_y)
+	var center_pos := WorldPosition.from_meters(sim.region_id, float(sz.x) * 0.5, float(sz.y) * 0.5, 1)
+	supermarket_interior = {
+		"entity_id": String(b_ent.get("entity_id", "")),
+		"size": sz,
+		"zoom": int_zoom,
+		"prev_zoom": zoom_level,
+		"center_pos": center_pos,
+		"exit_tile": exit_tile,
+		"door_tile": door_tile,
+		"return_pos": pawn_ref.pos.duplicate_pos(),
+		"floor_id": 1,
+	}
+	pawn_ref.pos = WorldPosition.from_meters(sim.region_id, float(exit_tile.x) + 0.5, float(exit_tile.y) + 0.5, 1)
+	pawn_ref.clear_navigation()
+	pawn_ref.set_meta("facing_metric", Vector2(-1.0, 0.0))
+	pawn_ref.facing = FloatingOrigin.meters_to_iso(_rotate_local(Vector2(-1.0, 0.0))).normalized()
+	if pawn_ref == pawn:
+		facing_dir = pawn_ref.facing
+	sim.player_pos = pawn_ref.pos.duplicate_pos()
+	camera_focus_world_pos = center_pos.duplicate_pos()
+	zoom_level = int_zoom
+	target_zoom_level = int_zoom
+	_zoom_animating = false
+	_sm_interior_mesh = null
+	_sm_interior_sig.clear()
+	last_event_msg = "Entered Supermarket (%dx%dm) · Press [E] at exit door to leave" % [sz.x, sz.y]
+	queue_redraw()
+	return true
 
 
 func _get_active_indoor_room_or_building(target_pawn: ColonistPawn = null) -> Dictionary:
@@ -627,6 +745,12 @@ func is_strategic_zoom() -> bool:
 
 
 func set_zoom_target(new_target: float, anchor_px: Vector2) -> void:
+	if is_in_supermarket_interior():
+		var locked_z := float(supermarket_interior.get("zoom", 1.15))
+		zoom_level = locked_z
+		target_zoom_level = locked_z
+		_zoom_animating = false
+		return
 	target_zoom_level = clampf(new_target, MIN_LOCAL_ZOOM, MAX_ZOOM)
 	zoom_anchor_screen = anchor_px
 	_zoom_animating = true
@@ -634,6 +758,12 @@ func set_zoom_target(new_target: float, anchor_px: Vector2) -> void:
 
 
 func _step_smooth_zoom(delta: float) -> void:
+	if is_in_supermarket_interior():
+		var locked_z := float(supermarket_interior.get("zoom", 1.15))
+		zoom_level = locked_z
+		target_zoom_level = locked_z
+		_zoom_animating = false
+		return
 	if not _zoom_animating:
 		return
 	var center_px := get_viewport_rect().size * 0.5
@@ -930,6 +1060,8 @@ func _screen_pos(pos: WorldPosition) -> Vector2:
 
 
 func _pan_camera(meters: Vector2) -> void:
+	if is_in_supermarket_interior():
+		return
 	queue_redraw()
 	var previous := camera_focus_world_pos.to_chunk_key().to_id()
 	camera_focus_world_pos.east_mm += roundi(meters.x * 1000)
@@ -941,6 +1073,11 @@ func _pan_camera(meters: Vector2) -> void:
 
 
 func _focus_camera(pos: WorldPosition) -> void:
+	if is_in_supermarket_interior():
+		var cpos := supermarket_interior.get("center_pos") as WorldPosition
+		if cpos != null:
+			camera_focus_world_pos = cpos.duplicate_pos()
+		return
 	if camera_focus_world_pos != null and sim != null and sim.streamer is AsyncChunkStreamer:
 		if camera_focus_world_pos.to_chunk_key().chebyshev_distance(pos.to_chunk_key()) > 4:
 			(sim.streamer as AsyncChunkStreamer).invalidate_generation()
@@ -978,6 +1115,8 @@ func _on_vehicle_salvaged(vid: String) -> void:
 
 
 func _refresh_window() -> void:
+	if is_in_supermarket_interior():
+		return
 	var stream := sim.streamer as AsyncChunkStreamer
 	stream.anchored_chunks.clear()
 	var keys := zones.get_anchored_chunk_keys()

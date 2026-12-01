@@ -20,6 +20,43 @@ const DIAMOND_ANCHOR_Y := 64.0
 const CACHE_MARGIN_PX := 240.0
 const TREE_ATLAS_SCALE := 1.0
 const TREE_SCENERY_SCALE := 1.0
+const SUPERMARKET_YARD_PATH := "res://assets/pixel/buildings/supermarket_yard.png"
+const SUPERMARKET_BUILDING_PATH := "res://assets/pixel/buildings/supermarket_building.png"
+static var _sm_yard_tex: Texture2D = null
+static var _sm_yard_loaded: bool = false
+static var _sm_bld_tex: Texture2D = null
+static var _sm_bld_loaded: bool = false
+
+
+static func _load_tex_with_fallback(res_path: String) -> Texture2D:
+	var tex: Texture2D = null
+	if ResourceLoader.exists(res_path):
+		tex = load(res_path) as Texture2D
+	if tex == null:
+		var abs_path := ProjectSettings.globalize_path(res_path)
+		if FileAccess.file_exists(abs_path):
+			var img := Image.load_from_file(abs_path)
+			if img != null and not img.is_empty():
+				tex = ImageTexture.create_from_image(img)
+	return tex
+
+
+static func get_supermarket_yard_tex() -> Texture2D:
+	if not _sm_yard_loaded:
+		_sm_yard_loaded = true
+		_sm_yard_tex = _load_tex_with_fallback(SUPERMARKET_YARD_PATH)
+	return _sm_yard_tex
+
+
+static func get_supermarket_building_tex() -> Texture2D:
+	if not _sm_bld_loaded:
+		_sm_bld_loaded = true
+		_sm_bld_tex = _load_tex_with_fallback(SUPERMARKET_BUILDING_PATH)
+	return _sm_bld_tex
+
+
+static func get_supermarket_landmark_tex() -> Texture2D:
+	return get_supermarket_yard_tex()
 
 const GROUND_RECTS: Array[Rect2] = [
 	Rect2(0.0, 0.0, 64.0, 80.0),
@@ -279,7 +316,8 @@ static func draw_world(map: Node2D) -> void:
 			map.draw_circle(jc, 7.0 * map.zoom_level, Color("e6a952") if is_salv else Color("63e0e8"))
 			map.draw_string(map.font, jc + Vector2(-3.5 * map.zoom_level, 4.0 * map.zoom_level), "S" if is_salv else "L", HORIZONTAL_ALIGNMENT_CENTER, -1, int(11.0 * map.zoom_level), Color.BLACK)
 
-	draw_fog_of_war_iso(map, vis_bounds, cam_local, center_px, origin_e_m, origin_n_m)
+	if not bool(iso_roof_ctx.get("in_supermarket_interior", false)):
+		draw_fog_of_war_iso(map, vis_bounds, cam_local, center_px, origin_e_m, origin_n_m)
 	if bool(iso_roof_ctx.get("draw_roofs", false)):
 		var roof_occ := _draw_unified_roofs_detail(
 			map,
@@ -297,7 +335,7 @@ static func draw_world(map: Node2D) -> void:
 	_draw_adapted_building_badges(map, vis_bounds)
 	_draw_direct_vision_and_noise(map, cam_local, center_px, origin_e_m, origin_n_m)
 
-	if map.storyteller.is_night():
+	if map.storyteller.is_night() and not bool(iso_roof_ctx.get("in_supermarket_interior", false)):
 		map.draw_rect(Rect2(Vector2.ZERO, vp), Color(0.03, 0.06, 0.16, 0.28))
 	for tracer: Dictionary in map.combat_tracers:
 		var from_px: Vector2 = map._screen_pos(tracer["from"] as WorldPosition) - Vector2(0.0, 16.0 * map.zoom_level)
@@ -700,8 +738,9 @@ static func _bake_chunk_gpu_cache(map: Node2D, chunk: ChunkData, rot: int, rev: 
 							b_seed = int(fp["seed"])
 							b_arch = String(fp["arch"])
 							break
-					BuildingRenderer.append_connected_wall_tile(wall_batch, float(lx), float(ly), tx, ty, "", wmask, rot, 1.0, style_id, b_seed, b_arch)
-					occluders[Vector2i(tx, ty)] = {"tx": tx, "ty": ty, "lx": lx, "ly": ly, "kind": "wall", "sid": "", "open": false, "mask": wmask}
+					if b_arch != "supermarket_vn":
+						BuildingRenderer.append_connected_wall_tile(wall_batch, float(lx), float(ly), tx, ty, "", wmask, rot, 1.0, style_id, b_seed, b_arch)
+						occluders[Vector2i(tx, ty)] = {"tx": tx, "ty": ty, "lx": lx, "ly": ly, "kind": "wall", "sid": "", "open": false, "mask": wmask}
 				else:
 					BuildingRenderer.append_connected_door_tile(wall_batch, float(lx), float(ly), t == ChunkData.TileType.DOOR_OPEN, "", wmask, rot, 1.0, style_id)
 					occluders[Vector2i(tx, ty)] = {"tx": tx, "ty": ty, "lx": lx, "ly": ly, "kind": "door", "sid": "", "open": t == ChunkData.TileType.DOOR_OPEN, "mask": wmask}
@@ -795,9 +834,17 @@ static func _bake_chunk_gpu_cache(map: Node2D, chunk: ChunkData, rot: int, rev: 
 					var sr := sr_raw as Rect2i
 					var local_sr := Rect2i(sr.position.x - base_tx, sr.position.y - base_ty, sr.size.x, sr.size.y)
 					BuildingRenderer.append_vietnamese_house_roof(rb, null, local_sr, clamped_lv, style_seed, false, Vector2.ZERO, Vector2.ZERO, 0.0, 0.0, 1.0, 1.0, f_style, 1.0, arch, rot, style_id)
+		var campus_v: Variant = meta.get("campus_bounds")
+		var campus_r := rect
+		if campus_v is Rect2i:
+			campus_r = Rect2(campus_v as Rect2i)
+		elif campus_v is Rect2:
+			campus_r = campus_v as Rect2
 		roofs.append({
 			"key": key,
 			"bounds": rect,
+			"campus_bounds": campus_r,
+			"entrance_tile": meta.get("entrance_tile", Vector2i(-999999, -999999)),
 			"roof_rects": sub_rects,
 			"archetype": arch,
 			"levels": clamped_lv,
@@ -849,7 +896,8 @@ static func draw_isometric_atlas(
 ) -> Dictionary:
 	var zoom: float = float(map.zoom_level)
 	var rot: int = int(map.camera_rotation) & 3
-	var floor_id: int = map.sim.player_pos.floor_id
+	var in_supermarket_interior: bool = ("is_in_supermarket_interior" in map or map.has_method("is_in_supermarket_interior")) and bool(map.is_in_supermarket_interior())
+	var floor_id: int = int(map.supermarket_interior.get("floor_id", 1)) if in_supermarket_interior else map.sim.player_pos.floor_id
 	map.ground_layer.position = center_px
 	map.ground_layer.scale = Vector2(zoom, zoom)
 	map.world_obj_layer.position = center_px
@@ -898,6 +946,11 @@ static func draw_isometric_atlas(
 			vis_chunks.append({"chunk": chunk, "cx": cx, "cy": cy, "d": cr.x - cr.y})
 	vis_chunks.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["d"]) < float(b["d"]))
 
+	var indoor_rect := Rect2()
+	if in_supermarket_interior:
+		var sm_sz: Vector2i = map.supermarket_interior.get("size", Vector2i(20, 14)) as Vector2i
+		indoor_rect = Rect2(Vector2.ZERO, Vector2(sm_sz.x, sm_sz.y))
+
 	var visible_entries: Array[Dictionary] = []
 	var can_defer_bake: bool = (map.get_tree() != null and map.get_tree().current_scene == map and not map.chunk_render_cache.is_empty())
 	var baked_this_frame := 0
@@ -920,18 +973,21 @@ static func draw_isometric_atlas(
 		var xform := Transform2D(0.0, FloatingOrigin.meters_to_iso(map._rotate_local(chunk_local_m)))
 		var g_rid := entry["ground_rid"] as RID
 		var o_rid := entry["obj_rid"] as RID
-		RenderingServer.canvas_item_set_visible(g_rid, true)
-		RenderingServer.canvas_item_set_visible(o_rid, true)
+		RenderingServer.canvas_item_set_visible(g_rid, not in_supermarket_interior)
+		RenderingServer.canvas_item_set_visible(o_rid, not in_supermarket_interior)
 		RenderingServer.canvas_item_set_draw_index(g_rid, d_idx)
 		RenderingServer.canvas_item_set_draw_index(o_rid, d_idx)
 		RenderingServer.canvas_item_set_transform(g_rid, xform)
 		RenderingServer.canvas_item_set_transform(o_rid, xform)
 
 	var size_px: Vector2 = Vector2(CELL_W, CELL_H) * zoom
-	var draw_roofs: bool = map.roof_mode != map.RoofMode.HIDE_ALL
+	var draw_roofs: bool = (not in_supermarket_interior) and (map.roof_mode != map.RoofMode.HIDE_ALL)
 	var need_cutaway_check: bool = map.roof_mode == map.RoofMode.AUTO and (not map.active_indoor_buildings.is_empty() or not map.active_indoor_building.is_empty())
 
-	if map.zoom_level >= 0.65:
+	if in_supermarket_interior:
+		map.draw_rect(Rect2(Vector2.ZERO, vp), Color("080b0e"))
+		_draw_supermarket_isolated_interior(map, indoor_rect, cam_local, center_px, origin_e_m, origin_n_m, rot, zoom, floor_id, "vn")
+	elif map.zoom_level >= 0.65:
 		var any_water := false
 		for ve: Dictionary in visible_entries:
 			if bool(ve.get("has_water", false)):
@@ -963,15 +1019,25 @@ static func draw_isometric_atlas(
 							var wpos: Vector2 = map._screen_pos(WorldPosition.from_meters(map.sim.region_id, float(wx) + 0.5, float(wy) + 0.5, floor_id))
 							map.draw_texture_rect_region(map.atlas_tex, Rect2(wpos - Vector2(32.0, DIAMOND_ANCHOR_Y) * zoom, size_px), GROUND_RECTS[9], Color(1.0, 1.0, 1.0, 0.55))
 
+	var expl: Exploration = map.exploration if ("exploration" in map) else null
+	var sm_bld_overlays: Array[Dictionary] = []
+	if not in_supermarket_interior:
+		sm_bld_overlays = _draw_supermarket_exterior_campuses(map, visible_entries, expl, cam_local, center_px, origin_e_m, origin_n_m, rot, zoom)
+
 	var actors: Array[Dictionary] = []
 	var pawn_occluders: Array[Dictionary] = []
+	var indoor_filter := indoor_rect.grow(0.8) if in_supermarket_interior else Rect2()
 	for c_pawn: ColonistPawn in map.colonists:
 		if c_pawn.on_expedition:
 			continue
+		if in_supermarket_interior:
+			var pm := Vector2(float(c_pawn.pos.east_mm) * 0.001, float(c_pawn.pos.north_mm) * 0.001)
+			if not indoor_filter.has_point(pm):
+				continue
 		var c_local: Vector2 = map.sim.floating_origin.world_to_local_meters(c_pawn.pos)
 		var c_rot: Vector2 = map._rotate_local(c_local)
 		var c_d: float = c_rot.x - c_rot.y
-		actors.append({"kind": "colonist", "pawn": c_pawn, "d": c_d})
+		actors.append({"kind": "colonist", "pawn": c_pawn, "d": c_d, "rot_m": c_rot})
 		if not c_pawn.downed:
 			var c_scr: Vector2 = map._world_m_to_screen(c_local, cam_local, center_px)
 			if c_scr.x >= -96.0 and c_scr.x <= vp.x + 96.0 and c_scr.y >= -96.0 and c_scr.y <= vp.y + 96.0:
@@ -982,12 +1048,12 @@ static func draw_isometric_atlas(
 					"tile": c_pawn.get_tile_coords(),
 					"rect": Rect2(c_scr.x - rx, c_scr.y - h_up, rx * 2.0, h_up + 10.0 * zoom),
 				})
-	if "pending_wanderers" in map:
+	if not in_supermarket_interior and "pending_wanderers" in map:
 		for w_pawn: ColonistPawn in map.pending_wanderers:
 			var w_local: Vector2 = map.sim.floating_origin.world_to_local_meters(w_pawn.pos)
 			var w_rot: Vector2 = map._rotate_local(w_local)
 			var w_d: float = w_rot.x - w_rot.y
-			actors.append({"kind": "colonist", "pawn": w_pawn, "d": w_d})
+			actors.append({"kind": "colonist", "pawn": w_pawn, "d": w_d, "rot_m": w_rot})
 			if not w_pawn.downed:
 				var w_scr: Vector2 = map._world_m_to_screen(w_local, cam_local, center_px)
 				if w_scr.x >= -96.0 and w_scr.x <= vp.x + 96.0 and w_scr.y >= -96.0 and w_scr.y <= vp.y + 96.0:
@@ -998,8 +1064,9 @@ static func draw_isometric_atlas(
 						"tile": w_pawn.get_tile_coords(),
 						"rect": Rect2(w_scr.x - wrx, w_scr.y - wh_up, wrx * 2.0, wh_up + 10.0 * zoom),
 					})
-	var expl: Exploration = map.exploration if ("exploration" in map) else null
-	var unrescued_surv: Array[Dictionary] = map._collect_visible_unrescued_survivors()
+	var unrescued_surv: Array[Dictionary] = []
+	if not in_supermarket_interior:
+		unrescued_surv = map._collect_visible_unrescued_survivors()
 	map._frame_unrescued_survivors = unrescued_surv
 	for surv: Dictionary in unrescued_surv:
 		var stile := Vector2i(int(surv["tile_x"]), int(surv["tile_y"]))
@@ -1011,8 +1078,10 @@ static func draw_isometric_atlas(
 		var s_scr: Vector2 = map._world_m_to_screen(s_local, cam_local, center_px)
 		if s_scr.x < -64.0 or s_scr.x > vp.x + 64.0 or s_scr.y < -64.0 or s_scr.y > vp.y + 80.0:
 			continue
-		actors.append({"kind": "survivor", "surv": surv, "scr": s_scr, "d": s_rot.x - s_rot.y})
+		actors.append({"kind": "survivor", "surv": surv, "scr": s_scr, "d": s_rot.x - s_rot.y, "rot_m": s_rot})
 	for zi in map.zombie_mgr.zombies.size():
+		if in_supermarket_interior:
+			break
 		var z: Dictionary = map.zombie_mgr.zombies[zi]
 		var zpos := z["pos"] as WorldPosition
 		if expl != null and expl.enabled and not expl.is_tile_visible(zpos.to_tile_coords()):
@@ -1025,17 +1094,43 @@ static func draw_isometric_atlas(
 		actors.append({
 			"kind": "zombie",
 			"d": z_rot.x - z_rot.y,
+			"rot_m": z_rot,
 			"scr": z_scr,
 			"z": z,
 			"idx": zi,
 		})
 	actors.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["d"]) < float(b["d"]))
-	for act_e: Dictionary in actors:
-		draw_iso_actor_entry(map, act_e)
+	if sm_bld_overlays.is_empty():
+		for act_e: Dictionary in actors:
+			draw_iso_actor_entry(map, act_e)
+	else:
+		var front_actors: Array[Dictionary] = []
+		for act_e: Dictionary in actors:
+			var a_rot: Vector2 = act_e.get("rot_m", Vector2.ZERO) as Vector2
+			var behind_any := false
+			for sm_ov: Dictionary in sm_bld_overlays:
+				if a_rot.x < float(sm_ov["rot_max_x"]) and a_rot.y > float(sm_ov["rot_min_y"]):
+					behind_any = true
+					if String(act_e.get("kind", "")) == "colonist":
+						if a_rot.x >= float(sm_ov["rot_min_x"]) - 4.5 and a_rot.y <= float(sm_ov["rot_max_y"]) + 4.5:
+							sm_ov["occluded"] = true
+			if behind_any:
+				draw_iso_actor_entry(map, act_e)
+			else:
+				front_actors.append(act_e)
+		var canvas_rid_sm := map.get_canvas_item()
+		for sm_ov: Dictionary in sm_bld_overlays:
+			var btex := sm_ov["tex"] as Texture2D
+			var draw_col := sm_ov["mod"] as Color
+			if bool(sm_ov.get("occluded", false)):
+				draw_col.a = 0.36
+			RenderingServer.canvas_item_add_texture_rect(canvas_rid_sm, sm_ov["screen_rect"] as Rect2, btex.get_rid(), false, draw_col)
+		for act_f: Dictionary in front_actors:
+			draw_iso_actor_entry(map, act_f)
 
 	# Local occluder cutaway pass (only 5x5 tiles around visible pawns)
 	var occ_draws := 0
-	if not pawn_occluders.is_empty():
+	if (not in_supermarket_interior) and not pawn_occluders.is_empty():
 		var drawn_occ: Dictionary = {}
 		for occ: Dictionary in pawn_occluders:
 			var ptile: Vector2i = occ["tile"] as Vector2i
@@ -1082,6 +1177,7 @@ static func draw_isometric_atlas(
 	return {
 		"occ_draws": occ_draws,
 		"draw_roofs": draw_roofs,
+		"in_supermarket_interior": in_supermarket_interior,
 		"need_cutaway_check": need_cutaway_check,
 		"pawn_occluders": pawn_occluders,
 		"visible_entries": visible_entries,
@@ -1266,6 +1362,168 @@ static func _collect_visible_roof_buildings(
 	return out
 
 
+static func _draw_supermarket_exterior_campuses(
+	map: Node2D,
+	visible_entries: Array[Dictionary],
+	expl: Exploration,
+	cam_local: Vector2,
+	center_px: Vector2,
+	origin_e_m: float,
+	origin_n_m: float,
+	rot: int,
+	zoom: float
+) -> Array[Dictionary]:
+	var bld_overlays: Array[Dictionary] = []
+	var yard_tex := get_supermarket_yard_tex()
+	var bld_tex := get_supermarket_building_tex()
+	if yard_tex == null:
+		return bld_overlays
+	var tex_sz := yard_tex.get_size()
+	var yard_rid := yard_tex.get_rid()
+	var canvas_rid := map.get_canvas_item()
+	var xform := Transform2D(0.0, Vector2(zoom, zoom), 0.0, center_px - FloatingOrigin.meters_to_iso(map._rotate_local(cam_local)) * zoom)
+	var seen: Dictionary = {}
+	for ce: Dictionary in visible_entries:
+		for b_raw: Variant in ce.get("roofs", []):
+			var b := b_raw as Dictionary
+			if bool(b.get("is_player", false)) or String(b.get("archetype", "")) != "supermarket_vn":
+				continue
+			var k := String(b.get("key", ""))
+			if seen.has(k):
+				continue
+			seen[k] = true
+			var campus_r: Rect2 = b.get("campus_bounds", b["bounds"]) as Rect2
+			var bld_r: Rect2 = b["bounds"] as Rect2
+			var mod_col := Color.WHITE
+			if expl != null and expl.enabled:
+				var cx_m := floori((campus_r.position.x + campus_r.end.x) * 0.5)
+				var cy_m := floori((campus_r.position.y + campus_r.end.y) * 0.5)
+				var st := expl.get_tile_fog_state(Vector2i(cx_m, cy_m))
+				if st == Exploration.FogState.UNEXPLORED:
+					mod_col = Color(0.14, 0.15, 0.18, 1.0)
+				elif st == Exploration.FogState.EXPLORED:
+					mod_col = Color(0.58, 0.58, 0.58, 1.0)
+			var p00 := BuildingRenderer.proj_canon(campus_r.position.x - origin_e_m, campus_r.position.y - origin_n_m, rot)
+			var p10 := BuildingRenderer.proj_canon(campus_r.end.x - origin_e_m, campus_r.position.y - origin_n_m, rot)
+			var p11 := BuildingRenderer.proj_canon(campus_r.end.x - origin_e_m, campus_r.end.y - origin_n_m, rot)
+			var p01 := BuildingRenderer.proj_canon(campus_r.position.x - origin_e_m, campus_r.end.y - origin_n_m, rot)
+			var iso_box := Rect2(p00, Vector2.ZERO).expand(p10).expand(p11).expand(p01)
+			var draw_w := iso_box.size.x * 1.04
+			var draw_h := draw_w * (tex_sz.y / maxf(tex_sz.x, 1.0))
+			var canon_dst := Rect2(Vector2(iso_box.position.x + (iso_box.size.x - draw_w) * 0.5, iso_box.position.y + (iso_box.size.y - draw_h) * 0.5 - 10.0), Vector2(draw_w, draw_h))
+			var screen_dst := Rect2(xform * canon_dst.position, canon_dst.size * zoom)
+			RenderingServer.canvas_item_add_texture_rect(canvas_rid, screen_dst, yard_rid, false, mod_col)
+			if bld_tex != null:
+				var r_min_x := 1e9
+				var r_max_x := -1e9
+				var r_min_y := 1e9
+				var r_max_y := -1e9
+				for rc: Vector2 in [
+					Vector2(bld_r.position.x - origin_e_m, bld_r.position.y - origin_n_m),
+					Vector2(bld_r.end.x - origin_e_m, bld_r.position.y - origin_n_m),
+					Vector2(bld_r.end.x - origin_e_m, bld_r.end.y - origin_n_m),
+					Vector2(bld_r.position.x - origin_e_m, bld_r.end.y - origin_n_m),
+				]:
+					var rr: Vector2 = map._rotate_local(rc)
+					r_min_x = minf(r_min_x, rr.x)
+					r_max_x = maxf(r_max_x, rr.x)
+					r_min_y = minf(r_min_y, rr.y)
+					r_max_y = maxf(r_max_y, rr.y)
+				bld_overlays.append({
+					"tex": bld_tex,
+					"screen_rect": screen_dst,
+					"mod": mod_col,
+					"rot_min_x": r_min_x,
+					"rot_max_x": r_max_x,
+					"rot_min_y": r_min_y,
+					"rot_max_y": r_max_y,
+					"occluded": false,
+				})
+			var et_raw: Variant = b.get("entrance_tile")
+			if et_raw is Vector2i:
+				var et := et_raw as Vector2i
+				if et.x > -900000:
+					map._draw_designation(et, Color(0.25, 0.92, 0.95, 0.55))
+					var es_pos: Vector2 = map._world_m_to_screen(Vector2(float(et.x) + 0.5 - origin_e_m, float(et.y) + 0.5 - origin_n_m), cam_local, center_px)
+					if map.font != null:
+						map.draw_string(map.font, es_pos + Vector2(-18.0, -10.0), "[E] Market", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("63e0e8"))
+	return bld_overlays
+
+
+static func _draw_supermarket_isolated_interior(
+	map: Node2D,
+	indoor_rect: Rect2,
+	cam_local: Vector2,
+	center_px: Vector2,
+	origin_e_m: float,
+	origin_n_m: float,
+	rot: int,
+	zoom: float,
+	floor_id: int,
+	style_id: String
+) -> void:
+	var x0 := floori(indoor_rect.position.x)
+	var y0 := floori(indoor_rect.position.y)
+	var x1 := ceili(indoor_rect.end.x)
+	var y1 := ceili(indoor_rect.end.y)
+	var streamer: ChunkStreamer = map.sim.streamer
+	var rid: String = String(map.sim.region_id)
+
+	# Draw clean empty room floor tiles inside the isolated supermarket room
+	for ty in range(y0, y1):
+		for tx in range(x0, x1):
+			var t := streamer.get_tile_at(rid, tx, ty, floor_id)
+			if t == ChunkData.TileType.FLOOR or t == ChunkData.TileType.DOOR_OPEN or t == ChunkData.TileType.DOOR_CLOSED:
+				var p0: Vector2 = map._world_m_to_screen(Vector2(float(tx) - origin_e_m, float(ty) - origin_n_m), cam_local, center_px)
+				var p1: Vector2 = map._world_m_to_screen(Vector2(float(tx + 1) - origin_e_m, float(ty) - origin_n_m), cam_local, center_px)
+				var p2: Vector2 = map._world_m_to_screen(Vector2(float(tx + 1) - origin_e_m, float(ty + 1) - origin_n_m), cam_local, center_px)
+				var p3: Vector2 = map._world_m_to_screen(Vector2(float(tx) - origin_e_m, float(ty + 1) - origin_n_m), cam_local, center_px)
+				var fcol := Color("e4e9ee") if ((tx + ty) & 1) == 0 else Color("d6dde4")
+				map.draw_colored_polygon(PackedVector2Array([p0, p1, p2, p3]), fcol)
+
+	# Draw perimeter walls & doors cached in ArrayMesh
+	var sig := [x0, y0, x1, y1, rot, origin_e_m, origin_n_m, map.chunk_cache_rev]
+	if ("_sm_interior_sig" in map) and sig != map._sm_interior_sig:
+		var wb := BuildingRenderer.new_batch()
+		for ty in range(y0, y1):
+			for tx in range(x0, x1):
+				var t := streamer.get_tile_at(rid, tx, ty, floor_id)
+				if t == ChunkData.TileType.WALL:
+					var wmask := 0
+					if streamer.get_tile_at(rid, tx, ty - 1, floor_id) in [ChunkData.TileType.WALL, ChunkData.TileType.DOOR_CLOSED, ChunkData.TileType.DOOR_OPEN]:
+						wmask |= 1
+					if streamer.get_tile_at(rid, tx + 1, ty, floor_id) in [ChunkData.TileType.WALL, ChunkData.TileType.DOOR_CLOSED, ChunkData.TileType.DOOR_OPEN]:
+						wmask |= 2
+					if streamer.get_tile_at(rid, tx, ty + 1, floor_id) in [ChunkData.TileType.WALL, ChunkData.TileType.DOOR_CLOSED, ChunkData.TileType.DOOR_OPEN]:
+						wmask |= 4
+					if streamer.get_tile_at(rid, tx - 1, ty, floor_id) in [ChunkData.TileType.WALL, ChunkData.TileType.DOOR_CLOSED, ChunkData.TileType.DOOR_OPEN]:
+						wmask |= 8
+					BuildingRenderer.append_connected_wall_tile(wb, float(tx) - origin_e_m, float(ty) - origin_n_m, tx, ty, "", wmask, rot, 1.0, style_id, 0, "supermarket_vn")
+				elif t == ChunkData.TileType.DOOR_CLOSED or t == ChunkData.TileType.DOOR_OPEN:
+					var dmask := 0
+					if streamer.get_tile_at(rid, tx, ty - 1, floor_id) == ChunkData.TileType.WALL:
+						dmask |= 1
+					if streamer.get_tile_at(rid, tx + 1, ty, floor_id) == ChunkData.TileType.WALL:
+						dmask |= 2
+					if streamer.get_tile_at(rid, tx, ty + 1, floor_id) == ChunkData.TileType.WALL:
+						dmask |= 4
+					if streamer.get_tile_at(rid, tx - 1, ty, floor_id) == ChunkData.TileType.WALL:
+						dmask |= 8
+					BuildingRenderer.append_connected_door_tile(wb, float(tx) - origin_e_m, float(ty) - origin_n_m, t == ChunkData.TileType.DOOR_OPEN, "", dmask, rot, 1.0, style_id)
+		map._sm_interior_mesh = BuildingRenderer.build_array_mesh(wb.verts, wb.cols, wb.uvs)
+		map._sm_interior_sig = sig
+
+	if ("_sm_interior_mesh" in map) and map._sm_interior_mesh != null:
+		var xform := Transform2D(0.0, Vector2(zoom, zoom), 0.0, center_px - FloatingOrigin.meters_to_iso(map._rotate_local(cam_local)) * zoom)
+		RenderingServer.canvas_item_add_mesh(map.get_canvas_item(), map._sm_interior_mesh.get_rid(), xform, Color.WHITE, CountryStyle.get_atlas_rid("vn"))
+	if ("supermarket_interior" in map) and map.supermarket_interior.has("exit_tile"):
+		var ex_t := map.supermarket_interior["exit_tile"] as Vector2i
+		map._draw_designation(ex_t, Color(0.95, 0.78, 0.25, 0.55))
+		var ex_pos: Vector2 = map._world_m_to_screen(Vector2(float(ex_t.x) + 0.5 - origin_e_m, float(ex_t.y) + 0.5 - origin_n_m), cam_local, center_px)
+		if map.font != null:
+			map.draw_string(map.font, ex_pos + Vector2(-16.0, -10.0), "[E] Exit", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("f5d26b"))
+
+
 static func _draw_unified_roofs_detail(
 	map: Node2D,
 	vis_bounds: Rect2i,
@@ -1406,6 +1664,8 @@ static func _draw_unified_roofs_detail(
 		var player_unexp_batch := BuildingRenderer.new_batch()
 		var player_occ_batch := BuildingRenderer.new_batch()
 		var occ_count := 0
+		var sm_sprites: Array[Dictionary] = []
+		var sm_tex := get_supermarket_landmark_tex()
 
 		for b: Dictionary in buildings:
 			var rect: Rect2 = b["bounds"]
@@ -1445,6 +1705,9 @@ static func _draw_unified_roofs_detail(
 			var is_occ := bool(b.get("_occ", false))
 			if is_occ:
 				occ_count += 1
+
+			if not bool(b.get("is_player", false)) and String(b.get("archetype", "")) == "supermarket_vn":
+				continue
 
 			if bool(b.get("is_player", false)):
 				var p_batch := player_occ_batch if is_occ else (player_vis_batch if is_vis else (player_unexp_batch if is_unexp else player_exp_batch))
@@ -1505,6 +1768,8 @@ static func _draw_unified_roofs_detail(
 		map._roof_mesh_explored = BuildingRenderer.build_array_mesh(exp_verts, exp_cols, exp_uvs)
 		map._roof_mesh_unexplored = BuildingRenderer.build_array_mesh(unexp_verts, unexp_cols, unexp_uvs)
 		map._roof_mesh_occluded = BuildingRenderer.build_array_mesh(occ_verts, occ_cols, occ_uvs)
+		if "_roof_supermarket_sprites" in map:
+			map._roof_supermarket_sprites = sm_sprites
 		map._roof_cache_sig = sig
 		map._roof_cached_occ_count = occ_count
 
@@ -1518,6 +1783,12 @@ static func _draw_unified_roofs_detail(
 		RenderingServer.canvas_item_add_mesh(canvas_rid, map._roof_mesh_unexplored.get_rid(), xform, Color(0.14, 0.15, 0.18, 1.0), roof_tex_rid)
 	if map._roof_mesh_occluded != null:
 		RenderingServer.canvas_item_add_mesh(canvas_rid, map._roof_mesh_occluded.get_rid(), xform, Color(1.0, 1.0, 1.0, 0.22), roof_tex_rid)
+	var sm_draw_tex := get_supermarket_landmark_tex()
+	if sm_draw_tex != null and ("_roof_supermarket_sprites" in map) and not map._roof_supermarket_sprites.is_empty():
+		var sm_rid := sm_draw_tex.get_rid()
+		for sm_item: Dictionary in map._roof_supermarket_sprites:
+			var c_dst: Rect2 = sm_item["dst"] as Rect2
+			RenderingServer.canvas_item_add_texture_rect(canvas_rid, Rect2(xform * c_dst.position, c_dst.size * zoom), sm_rid, false, sm_item["mod"] as Color)
 	return map._roof_cached_occ_count
 
 

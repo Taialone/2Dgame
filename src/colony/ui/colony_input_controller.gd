@@ -134,6 +134,9 @@ static func handle_key_input(map: Node2D, event: InputEvent) -> void:
 			map.rotate_camera(-1)
 			map.last_event_msg = "Camera angle: %d° (Q/E to rotate)" % (map.camera_rotation * 90)
 		KEY_E:
+			var portal_pawn: ColonistPawn = map.get_direct_controlled_pawn() if map.commander_mode else (map.pawn if map.pawn != null else Leadership.find_leader(map.colonists))
+			if portal_pawn != null and map.try_toggle_supermarket_portal(portal_pawn):
+				return
 			if map.commander_mode:
 				var dp: ColonistPawn = map.get_direct_controlled_pawn()
 				if event.shift_pressed and dp != null:
@@ -202,10 +205,35 @@ static func handle_key_input(map: Node2D, event: InputEvent) -> void:
 				map.template_rotation = (map.template_rotation + 1) & 3
 				map.last_event_msg = "Rotate Template [U]: Facing %s" % Templates.ROT_LABELS[map.template_rotation]
 		KEY_G:
-			if event.ctrl_pressed:
+			if event.ctrl_pressed and event.shift_pressed:
+				var sres: Dictionary = ProceduralHouseGenerator.spawn_supermarket_near_player(map.sim, map.camera_focus_world_pos)
+				if sres.get("ok") == true:
+					map.chunk_cache_rev += 1
+					map.terrain_cache_key.clear()
+					map._roof_cache_sig.clear()
+					var scid := String(sres["chunk_id"])
+					if map.chunk_bodies.has(scid):
+						var old_sb := map.chunk_bodies[scid] as Node
+						if is_instance_valid(old_sb):
+							old_sb.queue_free()
+						map.chunk_bodies.erase(scid)
+					map._sync_physics_bodies_for_loaded_chunks()
+					var sm_cx := float(sres["wx"]) + 10.0
+					var sm_cy := float(sres["wy"]) + 12.0
+					map.camera_focus_world_pos = WorldPosition.from_meters(map.sim.region_id, sm_cx, sm_cy, map.camera_focus_world_pos.floor_id)
+					if map.exploration != null:
+						map.exploration.reveal_circle(Vector2i(roundi(sm_cx), roundi(sm_cy)), 20.0, true)
+					map._refresh_window()
+					map.queue_redraw()
+					map.last_event_msg = "Spawned Supermarket at (%d, %d) [Ctrl+Shift+G]" % [int(sres["wx"]), int(sres["wy"])]
+				else:
+					map.last_event_msg = "Not enough open grass nearby for a Supermarket (%s)" % String(sres.get("reason", ""))
+			elif event.ctrl_pressed:
 				var hres: Dictionary = ProceduralHouseGenerator.spawn_house_near_player(map.sim)
 				if hres.get("ok") == true:
+					map.chunk_cache_rev += 1
 					map.terrain_cache_key.clear()
+					map._roof_cache_sig.clear()
 					var cid := String(hres["chunk_id"])
 					if map.chunk_bodies.has(cid):
 						var old_b := map.chunk_bodies[cid] as Node
@@ -298,7 +326,7 @@ static func handle_mouse_input(map: Node2D, event: InputEvent) -> void:
 		var tile: Vector2i = map._screen_tile(event.position)
 		match event.button_index:
 			MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN:
-				if event.pressed:
+				if event.pressed and not map.is_in_supermarket_interior():
 					var base_z: float = map.target_zoom_level if map._zoom_animating else map.zoom_level
 					var next_z := clampf(base_z * (1.15 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0 / 1.15), map.MIN_LOCAL_ZOOM, map.MAX_ZOOM)
 					map.set_zoom_target(next_z, event.position)
