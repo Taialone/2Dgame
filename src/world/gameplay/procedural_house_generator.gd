@@ -18,13 +18,13 @@ const SURVIVOR_PROFILES := [
 	{"name": "Thao", "role_title": "Botanist", "palette_variant": 4, "skills": {"construction": 4, "mining": 3, "farming": 9, "shooting": 4, "melee": 4, "medical": 5}, "work_priorities": {"firefight": 1, "patient": 1, "doctor": 2, "construct": 3, "chop": 2, "plant": 1, "haul": 2, "clean": 2}},
 	{"name": "Dung", "role_title": "Engineer", "palette_variant": 5, "skills": {"construction": 8, "mining": 7, "farming": 3, "shooting": 6, "melee": 4, "medical": 4}, "work_priorities": {"firefight": 1, "patient": 1, "doctor": 3, "construct": 1, "chop": 2, "plant": 4, "haul": 2, "clean": 3}},
 ]
-
+const InteriorBuilder = preload("res://src/world/gameplay/procedural_interior_builder.gd")
+const LandmarkSpawner = preload("res://src/world/gameplay/procedural_landmark_spawner.gd")
 
 static func _hash4(a: int, b: int, c: int, d: int) -> int:
 	var h := (a * 374761393 + b * 668265263 + c * 1442695041 + d * 2147483647) & 0x7FFFFFFF
 	h = ((h ^ (h >> 13)) * 1274126177) & 0x7FFFFFFF
 	return h ^ (h >> 16)
-
 
 static func decorate_chunk(chunk: ChunkData) -> void:
 	if chunk == null:
@@ -120,7 +120,6 @@ static func decorate_chunk(chunk: ChunkData) -> void:
 	if chunk.source_id.begins_with("vn:osm:"):
 		_populate_vietnam_roadside_houses(chunk, base_tx, base_ty)
 
-
 static func _is_lot_all_grass(chunk: ChunkData, ox: int, oy: int) -> bool:
 	for ly in range(oy, oy + LOT_SIZE):
 		var row := ly * ChunkData.SIZE
@@ -128,7 +127,6 @@ static func _is_lot_all_grass(chunk: ChunkData, ox: int, oy: int) -> bool:
 			if chunk.tiles[row + lx] != ChunkData.TileType.GRASS:
 				return false
 	return true
-
 
 static func _stamp_house(
 	chunk: ChunkData,
@@ -171,6 +169,18 @@ static func _stamp_house(
 
 	var door_wx := base_tx + door_lx
 	var door_wy := base_ty + door_ly
+	var ent_wx := door_wx
+	var ent_wy := door_wy
+	match resolved_side:
+		0:
+			ent_wy -= 1
+		1:
+			ent_wy += 1
+		2:
+			ent_wx -= 1
+		3:
+			ent_wx += 1
+	var entrance_tile := Vector2i(ent_wx, ent_wy)
 	chunk.add_entity({
 		"entity_id": "%s_door" % house_id,
 		"kind": "door",
@@ -212,6 +222,10 @@ static func _stamp_house(
 			"inferred_levels": false,
 			"archetype": archetype,
 			"poi_role": poi_role,
+			"entrance_tile": entrance_tile,
+			"portal_building": true,
+			"interior_size": Vector2i(w, h_len),
+			"style_seed": house_seed,
 		},
 	}
 	chunk.add_entity(b_ent)
@@ -238,7 +252,6 @@ static func _stamp_house(
 				"skills": prof["skills"],
 				"work_priorities": prof["work_priorities"],
 			})
-
 
 static func _populate_vietnam_roadside_houses(chunk: ChunkData, base_tx: int, base_ty: int) -> void:
 	## Places dense Vietnamese roadside shophouses ("nhà ống / nhà phố") along mapped roads
@@ -267,7 +280,6 @@ static func _populate_vietnam_roadside_houses(chunk: ChunkData, base_tx: int, ba
 			var hid := "vn_rowhouse_%d_%d_%d_%d" % [cx, cy, lx0, ly0]
 			_stamp_house(chunk, base_tx, base_ty, lx0, ly0, w, h_len, h, hid, road_side, levels, true, r_arch, r_role)
 
-
 static func _find_adjacent_road_side(chunk: ChunkData, lx0: int, ly0: int, w: int, h_len: int) -> int:
 	# Check 2..3 tiles past the 1m sidewalk buffer along South(0), North(1), West(2), East(3).
 	var xs: Array[int] = [lx0 + floori(float(w) / 2.0), lx0, lx0 + w - 1]
@@ -284,7 +296,6 @@ static func _find_adjacent_road_side(chunk: ChunkData, lx0: int, ly0: int, w: in
 			if lx0 + w - 1 + dist < ChunkData.SIZE and chunk.get_tile(lx0 + w - 1 + dist, sy) == ChunkData.TileType.ROAD:
 				return 3
 	return -1
-
 
 static func _scatter_osm_building_crates(chunk: ChunkData, base_tx: int, base_ty: int) -> void:
 	var placed := 0
@@ -353,239 +364,17 @@ static func _scatter_osm_building_crates(chunk: ChunkData, base_tx: int, base_ty
 			})
 			return
 
-
 static func spawn_house_near_player(sim: RefCounted) -> Dictionary:
-	## Interactive helper ([G] key): places a procedural house on nearby open grass tiles
-	## inside the player's current chunk and rebuilds the chunk collider data.
-	var p_pos: WorldPosition = sim.get("player_pos") as WorldPosition
-	var streamer: ChunkStreamer = sim.get("streamer") as ChunkStreamer
-	var region_id: String = String(sim.get("region_id"))
-	var p_tile: Vector2i = p_pos.to_tile_coords()
-	var ck: ChunkKey = p_pos.to_chunk_key()
-	var chunk: ChunkData = streamer.get_chunk(region_id, ck.cx, ck.cy, ck.floor_id)
-	if chunk == null:
-		return {"ok": false, "reason": "chunk_unloaded"}
+	return LandmarkSpawner.spawn_house_near_player(sim)
 
-	var base_tx: int = ck.cx * ChunkData.SIZE
-	var base_ty: int = ck.cy * ChunkData.SIZE
-	var plx: int = p_tile.x - base_tx
-	var ply: int = p_tile.y - base_ty
-	var w := 9
-	var h_len := 7
-
-	for radius in range(3, 24):
-		for dy in range(-radius, radius + 1, 2):
-			for dx in range(-radius, radius + 1, 2):
-				var lx0: int = plx + dx
-				var ly0: int = ply + dy
-				if lx0 < 1 or ly0 < 1 or lx0 + w >= ChunkData.SIZE - 1 or ly0 + h_len >= ChunkData.SIZE - 1:
-					continue
-				if _is_area_grass(chunk, lx0 - 1, ly0 - 1, w + 2, h_len + 2):
-					var hid := "player_gen_house_%d_%d" % [base_tx + lx0, base_ty + ly0]
-					_stamp_house(chunk, base_tx, base_ty, lx0, ly0, w, h_len, absi(lx0 * 31 + ly0 * 17), hid)
-					if streamer != null and streamer.get("chunk_colliders") is Dictionary:
-						(streamer.get("chunk_colliders") as Dictionary)[ck.to_id()] = ChunkColliderBuilder.build_collision_data(chunk)
-					return {"ok": true, "entity_id": hid, "chunk_id": ck.to_id(), "wx": base_tx + lx0, "wy": base_ty + ly0}
-
-	return {"ok": false, "reason": "no_open_grass_in_chunk"}
-
-
-static func _has_overlapping_entity(chunk: ChunkData, world_rect: Rect2i) -> bool:
-	for ent: Dictionary in chunk.entities:
-		var bounds: Variant = ent.get("bounds")
-		if bounds is Rect2i:
-			if (bounds as Rect2i).intersects(world_rect):
-				return true
-		elif bounds is Rect2:
-			var r := bounds as Rect2
-			if Rect2i(floori(r.position.x), floori(r.position.y), ceili(r.size.x), ceili(r.size.y)).intersects(world_rect):
-				return true
-		elif bounds is Array and (bounds as Array).size() == 4:
-			var ba := bounds as Array
-			var br := Rect2i(int(ba[0]), int(ba[1]), int(ba[2]) - int(ba[0]), int(ba[3]) - int(ba[1]))
-			if br.intersects(world_rect):
-				return true
-		elif ent.has("tile_x") and ent.has("tile_y"):
-			if world_rect.has_point(Vector2i(int(ent["tile_x"]), int(ent["tile_y"]))):
-				return true
-	return false
-
-
-static func _stamp_solid_supermarket(
-	chunk: ChunkData,
-	base_tx: int,
-	base_ty: int,
-	lx0: int,
-	ly0: int,
-	bld_lx: int,
-	bld_ly: int,
-	bld_w: int,
-	bld_h: int,
-	campus_w: int,
-	campus_h: int,
-	house_id: String,
-	streamer: ChunkStreamer = null,
-	cid: String = ""
-) -> void:
-	# Clear all procedural trees inside the 20x24 supermarket campus (+3 tile border so canopies never poke in).
-	if streamer != null and cid != "":
-		var bucket: Dictionary = streamer.cleared_trees.get(cid, {}) as Dictionary
-		var ty_min := maxi(0, ly0 - 3)
-		var ty_max := mini(ChunkData.SIZE, ly0 + campus_h + 3)
-		var tx_min := maxi(0, lx0 - 3)
-		var tx_max := mini(ChunkData.SIZE, lx0 + campus_w + 3)
-		for cy_t in range(ty_min, ty_max):
-			for cx_t in range(tx_min, tx_max):
-				bucket[cy_t * ChunkData.SIZE + cx_t] = true
-		streamer.cleared_trees[cid] = bucket
-
-	# Solid WALL block matching the building footprint in supermarket_building.png.
-	for dy in bld_h:
-		for dx in bld_w:
-			chunk.set_tile(bld_lx + dx, bld_ly + dy, ChunkData.TileType.WALL)
-	var ent_lx := bld_lx + bld_w + 1
-	var ent_ly := ly0 + 14
-	chunk.set_tile(ent_lx, ent_ly, ChunkData.TileType.GRASS)
-	var entrance_tile := Vector2i(base_tx + ent_lx, base_ty + ent_ly)
-	chunk.add_entity({
-		"entity_id": house_id,
-		"kind": "building",
-		"role": "building",
-		"poi_role": "market",
-		"bounds": Rect2i(base_tx + bld_lx, base_ty + bld_ly, bld_w, bld_h),
-		"meta": {
-			"levels": 1,
-			"inferred_levels": false,
-			"archetype": "supermarket_vn",
-			"poi_role": "market",
-			"campus_bounds": Rect2i(base_tx + lx0, base_ty + ly0, campus_w, campus_h),
-			"entrance_tile": entrance_tile,
-			"interior_size": Vector2i(20, 28),
-			"interior_zoom": 0.90,
-			"solid_exterior": true,
-			"empty_interior": true,
-		},
-	})
-
+static func _stamp_solid_supermarket(chunk: ChunkData, base_tx: int, base_ty: int, lx0: int, ly0: int, bld_lx: int, bld_ly: int, bld_w: int, bld_h: int, campus_w: int, campus_h: int, house_id: String, streamer: ChunkStreamer = null, cid: String = "") -> void:
+	LandmarkSpawner._stamp_solid_supermarket(chunk, base_tx, base_ty, lx0, ly0, bld_lx, bld_ly, bld_w, bld_h, campus_w, campus_h, house_id, streamer, cid)
 
 static func spawn_supermarket_near_player(sim: RefCounted, center_pos: WorldPosition = null) -> Dictionary:
-	## Interactive helper ([Ctrl+Shift+G]): places a 4x-area (20x24m) supermarket campus
-	## with walkable exterior courtyard, solid impassable building block, and 1 front entrance portal.
-	if sim == null:
-		return {"ok": false, "reason": "no_sim"}
-	var p_pos: WorldPosition = center_pos if center_pos != null else (sim.get("player_pos") as WorldPosition)
-	var streamer: ChunkStreamer = sim.get("streamer") as ChunkStreamer
-	if p_pos == null or streamer == null:
-		return {"ok": false, "reason": "uninitialized"}
-	var region_id: String = String(sim.get("region_id"))
-	var p_tile: Vector2i = p_pos.to_tile_coords()
-	var ck: ChunkKey = p_pos.to_chunk_key()
-	var campus_w := 20
-	var campus_h := 24
-	var bld_w := 7
-	var bld_h := 17
+	return LandmarkSpawner.spawn_supermarket_near_player(sim, center_pos)
 
-	var offsets: Array[Vector2i] = [Vector2i.ZERO]
-	for ring in range(1, 3):
-		for dy_c in range(-ring, ring + 1):
-			for dx_c in range(-ring, ring + 1):
-				if absi(dx_c) == ring or absi(dy_c) == ring:
-					offsets.append(Vector2i(dx_c, dy_c))
-
-	for off in offsets:
-		var cand_ck := ChunkKey.new(region_id, ck.cx + off.x, ck.cy + off.y, ck.floor_id)
-		var chunk: ChunkData = streamer.get_chunk(region_id, cand_ck.cx, cand_ck.cy, cand_ck.floor_id)
-		if chunk == null:
-			continue
-		var base_tx: int = cand_ck.cx * ChunkData.SIZE
-		var base_ty: int = cand_ck.cy * ChunkData.SIZE
-		var plx: int = clampi(p_tile.x - base_tx, 1, ChunkData.SIZE - campus_w - 1)
-		var ply: int = clampi(p_tile.y - base_ty, 1, ChunkData.SIZE - campus_h - 1)
-		for radius in range(2, 58, 2):
-			for dy in range(-radius, radius + 1, 2):
-				for dx in range(-radius, radius + 1, 2):
-					var lx0: int = plx + dx
-					var ly0: int = ply + dy
-					if lx0 < 2 or ly0 < 2 or lx0 + campus_w + 2 > ChunkData.SIZE or ly0 + campus_h + 2 > ChunkData.SIZE:
-						continue
-					if not _is_area_grass(chunk, lx0 - 2, ly0 - 2, campus_w + 4, campus_h + 4):
-						continue
-					var check_rect := Rect2i(base_tx + lx0 - 4, base_ty + ly0 - 4, campus_w + 8, campus_h + 8)
-					if _has_overlapping_entity(chunk, check_rect):
-						continue
-					var bld_lx := lx0
-					var bld_ly := ly0 + 7
-					var hid := "player_gen_supermarket_%d_%d" % [base_tx + lx0, base_ty + ly0]
-					var cand_cid := cand_ck.to_id()
-					_stamp_solid_supermarket(chunk, base_tx, base_ty, lx0, ly0, bld_lx, bld_ly, bld_w, bld_h, campus_w, campus_h, hid, streamer, cand_cid)
-					if streamer.get("chunk_colliders") is Dictionary:
-						(streamer.get("chunk_colliders") as Dictionary)[cand_cid] = ChunkColliderBuilder.build_collision_data(chunk)
-					return {"ok": true, "entity_id": hid, "chunk_id": cand_cid, "wx": base_tx + lx0, "wy": base_ty + ly0}
-
-	return {"ok": false, "reason": "no_open_space_nearby"}
-
-
-static func spawn_rescue_encounter_near(
-	sim: RefCounted,
-	center_pos: WorldPosition,
-	profile: Dictionary = {}
-) -> Dictionary:
-	var streamer: ChunkStreamer = sim.get("streamer") as ChunkStreamer if sim != null else null
-	if sim == null or streamer == null or center_pos == null:
-		return {}
-	var region_id: String = String(sim.get("region_id"))
-	var base := center_pos.to_tile_coords()
-	var floor_id := center_pos.floor_id
-	var chosen := Vector2i(2147483647, 2147483647)
-
-	# Prefer an interior FLOOR tile inside a loaded building 4..26m away, else open GRASS.
-	for ring in [true, false]:
-		for r in range(4, 28, 2):
-			for dy in range(-r, r + 1, 2):
-				for dx in range(-r, r + 1, 2):
-					if absi(dx) < r and absi(dy) < r:
-						continue
-					var cand := base + Vector2i(dx, dy)
-					var t: int = streamer.get_tile_at(region_id, cand.x, cand.y, floor_id)
-					if ring and t != ChunkData.TileType.FLOOR:
-						continue
-					if not ring and t != ChunkData.TileType.GRASS:
-						continue
-					if sim.call("is_structure_blocking_tile", region_id, cand.x, cand.y, floor_id):
-						continue
-					chosen = cand
-					break
-				if chosen.x != 2147483647:
-					break
-			if chosen.x != 2147483647:
-				break
-		if chosen.x != 2147483647:
-			break
-
-	if chosen.x == 2147483647:
-		return {}
-
-	var prof := profile.duplicate(true)
-	if prof.is_empty():
-		prof = (SURVIVOR_PROFILES[absi(chosen.x * 17 + chosen.y * 31) % SURVIVOR_PROFILES.size()] as Dictionary).duplicate(true)
-	var eid := String(prof.get("entity_id", "distress_%d_%d_%d" % [chosen.x, chosen.y, floor_id]))
-	var ent := {
-		"entity_id": eid,
-		"kind": "survivor",
-		"tile_x": chosen.x,
-		"tile_y": chosen.y,
-		"floor_id": floor_id,
-		"display_name": String(prof.get("display_name", prof.get("name", "Survivor"))),
-		"role_title": String(prof.get("role_title", "Survivor")),
-		"palette_variant": int(prof.get("palette_variant", 1)),
-		"hp": int(prof.get("hp", 70)),
-		"rescued": false,
-		"skills": (prof.get("skills", {}) as Dictionary).duplicate(true),
-		"work_priorities": (prof.get("work_priorities", {}) as Dictionary).duplicate(true),
-	}
-	streamer.add_dynamic_survivor(region_id, chosen.x, chosen.y, floor_id, ent)
-	return ent
-
+static func spawn_rescue_encounter_near(sim: RefCounted, center_pos: WorldPosition, profile: Dictionary = {}) -> Dictionary:
+	return LandmarkSpawner.spawn_rescue_encounter_near(sim, center_pos, profile)
 
 static func _is_area_grass(chunk: ChunkData, lx0: int, ly0: int, w: int, h_len: int) -> bool:
 	for ly in range(ly0, ly0 + h_len):
@@ -594,131 +383,11 @@ static func _is_area_grass(chunk: ChunkData, lx0: int, ly0: int, w: int, h_len: 
 				return false
 	return true
 
-
 static func _tile_near_door(chunk: ChunkData, lx: int, ly: int) -> bool:
-	for dy in range(-1, 2):
-		for dx in range(-1, 2):
-			var t := chunk.get_tile(lx + dx, ly + dy)
-			if t == ChunkData.TileType.DOOR_CLOSED or t == ChunkData.TileType.DOOR_OPEN:
-				return true
-	return false
+	return InteriorBuilder._tile_near_door(chunk, lx, ly)
 
-
-static func _furnish_loot_for_prop(prop_id: String) -> Array[String]:
-	match prop_id:
-		"fridge":
-			return ["food", "Water Bottle"]
-		"stove":
-			return ["Canned Soup", "food"]
-		"med_cabinet":
-			return ["medkit", "Bandage"]
-		"workbench":
-			return ["scrap", "components"]
-		"shelf":
-			return ["food", "scrap"]
-		"counter":
-			return ["food", "cloth"]
-		"bed":
-			return ["cloth", "Bandage"]
-		_:
-			return ["wood", "food"]
-
-
-static func _furnish_building_interior(
-	chunk: ChunkData,
-	base_tx: int,
-	base_ty: int,
-	local_rect: Rect2i,
-	archetype: String,
-	seed_val: int,
-	house_id: String,
-	allow_partition: bool = false
-) -> void:
-	var lx0 := local_rect.position.x
-	var ly0 := local_rect.position.y
-	var w := local_rect.size.x
-	var h_len := local_rect.size.y
-	if w < 4 or h_len < 4:
-		return
-
-	# Optional interior partition wall with a doorway on medium/large houses
-	if allow_partition and w >= 7 and h_len >= 6 and (seed_val & 1) == 0:
-		var split_y := ly0 + (h_len >> 1)
-		if chunk.get_tile(lx0, split_y) == ChunkData.TileType.WALL and chunk.get_tile(lx0 + w - 1, split_y) == ChunkData.TileType.WALL:
-			var door_x := lx0 + (w >> 1)
-			var safe_row := true
-			for px in range(lx0 + 1, lx0 + w - 1):
-				if chunk.get_tile(px, split_y) != ChunkData.TileType.FLOOR or _tile_near_door(chunk, px, split_y):
-					safe_row = false
-					break
-			if safe_row:
-				for px in range(lx0 + 1, lx0 + w - 1):
-					chunk.set_tile(px, split_y, ChunkData.TileType.DOOR_CLOSED if px == door_x else ChunkData.TileType.WALL)
-				chunk.add_entity({
-					"entity_id": "%s_int_door" % house_id,
-					"kind": "door",
-					"tile_x": base_tx + door_x,
-					"tile_y": base_ty + split_y,
-					"default_open": false,
-				})
-
-	var prop_list: Array[String] = ["table", "bed", "fridge", "stove", "sofa"]
-	if archetype == "minimart_vn":
-		prop_list = ["counter", "shelf", "fridge", "shelf", "table"]
-	elif archetype == "supermarket_vn":
-		prop_list = ["shelf", "shelf", "fridge", "counter", "shelf", "shelf"]
-	elif archetype == "clinic_vn":
-		prop_list = ["med_cabinet", "bed", "table", "med_cabinet", "sofa"]
-	elif archetype == "workshop_vn":
-		prop_list = ["workbench", "shelf", "storage_crate", "table", "workbench"]
-
-	var used: Dictionary = {}
-	var placed := 0
-	var max_props := 14 if archetype == "supermarket_vn" else 5
-	var step_x := 3 if archetype == "supermarket_vn" else 2
-	var step_y := 3 if archetype == "supermarket_vn" else 2
-	for ly in range(ly0 + 1, ly0 + h_len - 1, step_y):
-		for lx in range(lx0 + 1, lx0 + w - 1, step_x):
-			if placed >= max_props:
-				return
-			if chunk.get_tile(lx, ly) != ChunkData.TileType.FLOOR:
-				continue
-			if _tile_near_door(chunk, lx, ly) or used.has(Vector2i(lx, ly)):
-				continue
-			used[Vector2i(lx, ly)] = true
-			var pid := prop_list[placed % prop_list.size()]
-			chunk.add_entity({
-				"entity_id": "%s_prop_%d" % [house_id, placed],
-				"kind": "furniture",
-				"prop_id": pid,
-				"tile_x": base_tx + lx,
-				"tile_y": base_ty + ly,
-				"lootable": true,
-				"looted": false,
-				"items": _furnish_loot_for_prop(pid),
-			})
-			placed += 1
-
+static func _furnish_building_interior(chunk: ChunkData, base_tx: int, base_ty: int, local_rect: Rect2i, archetype: String, seed_val: int, b_id: String, force_bed: bool = false) -> void:
+	InteriorBuilder._furnish_building_interior(chunk, base_tx, base_ty, local_rect, archetype, seed_val, b_id, force_bed)
 
 static func _furnish_osm_buildings(chunk: ChunkData, base_tx: int, base_ty: int) -> void:
-	var furnished_prefixes: Dictionary = {}
-	for f_ent: Dictionary in chunk.entities:
-		if String(f_ent.get("kind", "")) == "furniture":
-			var fid := String(f_ent.get("entity_id", ""))
-			var p_idx := fid.rfind("_prop_")
-			if p_idx > 0:
-				furnished_prefixes[fid.substr(0, p_idx)] = true
-	for ent: Dictionary in chunk.entities:
-		if String(ent.get("kind", ent.get("role", ""))) != "building":
-			continue
-		var eid := String(ent.get("entity_id", ent.get("id", "")))
-		if (not eid.begins_with("osm:") and not eid.begins_with("way/")) or furnished_prefixes.has(eid):
-			continue
-		var b: Variant = ent.get("bounds")
-		if not (b is Rect2i):
-			continue
-		var br := b as Rect2i
-		var local_rect := Rect2i(br.position.x - base_tx, br.position.y - base_ty, br.size.x, br.size.y)
-		var meta: Dictionary = ent.get("meta", {}) as Dictionary
-		var arch := String(meta.get("archetype", "cottage_vn"))
-		_furnish_building_interior(chunk, base_tx, base_ty, local_rect, arch, absi(eid.hash()), eid, false)
+	InteriorBuilder._furnish_osm_buildings(chunk, base_tx, base_ty)

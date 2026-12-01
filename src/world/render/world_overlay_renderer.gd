@@ -4,6 +4,8 @@ extends RefCounted
 ## vision cone, noise ripples, Zomboid-style Container Inspector, and Colony Progression.
 
 const BuildingRenderer = preload("res://src/world/render/world_building_renderer.gd")
+const Templates = preload("res://src/colony/building/building_templates.gd")
+const IsoConst = preload("res://src/world/render/world_iso_constants.gd")
 const StrategicMapRenderer = preload("res://src/world/render/world_strategic_map_renderer.gd")
 const Exploration = preload("res://src/colony/director/colony_exploration.gd")
 const ContainerUI = preload("res://src/colony/loot/container_inspector.gd")
@@ -246,3 +248,171 @@ static func draw_direct_vision_and_noise(
 				var a := TAU * float(ri) / 16.0
 				ring.append(map._world_m_to_screen(cm + Vector2(cos(a) * rad, sin(a) * rad), cam_local, center_px))
 			map.draw_polyline(ring, Color(0.95, 0.55, 0.25, alpha), 1.5)
+
+
+static func draw_orders_and_build_cursor(map: Node2D, vp: Vector2) -> void:
+	for colonist: ColonistPawn in map.colonists:
+		if not colonist.is_selected or colonist.nav_path_tiles.is_empty():
+			continue
+		var points := PackedVector2Array([map._screen_pos(colonist.pos)])
+		for i in mini(colonist.nav_path_tiles.size(), 128):
+			var path_tile := colonist.nav_path_tiles[i]
+			points.append(map._screen_pos(WorldPosition.new(map.sim.region_id, path_tile.x * 1000 + 500, path_tile.y * 1000 + 500, colonist.pos.floor_id)))
+		map.draw_polyline(points, Color(0.4, 0.9, 0.85, 0.55), 1.5)
+		map.draw_arc(points[points.size() - 1], 7.0, 0.0, TAU, 16, Color("63e0e8"), 1.5)
+	var mouse: Vector2 = map.mouse_screen_pos
+	if not Rect2(Vector2.ZERO, vp).has_point(mouse) or map.colony_hud.is_pointer_over_ui(mouse, vp) or map.admin_dialog.visible or map.work_menu.visible:
+		return
+	var tile: Vector2i = map._screen_tile(mouse)
+	var floor_id: int = map.pawn.pos.floor_id
+	var lines: Array[String] = []
+	var tint := Color("63e0e8")
+	if Templates.is_template_tool(map.placement):
+		var rot_t: int = int(map.template_rotation) if ("template_rotation" in map) else 0
+		var tpl: Dictionary = Templates.get_template(map.placement)
+		var t_sz: Vector2i = Templates.get_template_size(map.placement, rot_t)
+		var chk: Dictionary = Templates.validate_template_placement(map.sim, map.blueprints, map.power_mgr, map.placement, tile, rot_t, floor_id)
+		var ok_tpl: bool = bool(chk.get("ok", false))
+		var inv_set: Dictionary = {}
+		for iv_t: Vector2i in chk.get("invalid_tiles", []):
+			inv_set[iv_t] = true
+		for item: Dictionary in Templates.get_template_tiles(map.placement, tile, rot_t):
+			var ct: Vector2i = item["tile"] as Vector2i
+			var is_bad: bool = inv_set.has(ct)
+			var tcol := Color(1.0, 0.22, 0.18, 0.55) if is_bad else (Color(0.95, 0.82, 0.30, 0.58) if bool(item.get("is_door", false)) else Color(0.28, 0.88, 0.58, 0.46))
+			map._draw_designation(ct, tcol)
+			if bool(item.get("is_door", false)):
+				var dscr: Vector2 = map._screen_pos(WorldPosition.from_meters(map.sim.region_id, float(ct.x) + 0.5, float(ct.y) + 0.5, floor_id))
+				map.draw_string(map.font, dscr + Vector2(-4.0, 4.0), "D", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color.WHITE)
+		var p_a: Vector2 = map._screen_pos(WorldPosition.new(map.sim.region_id, tile.x * 1000, tile.y * 1000, floor_id))
+		var p_b: Vector2 = map._screen_pos(WorldPosition.new(map.sim.region_id, (tile.x + t_sz.x) * 1000, tile.y * 1000, floor_id))
+		var p_c: Vector2 = map._screen_pos(WorldPosition.new(map.sim.region_id, (tile.x + t_sz.x) * 1000, (tile.y + t_sz.y) * 1000, floor_id))
+		var p_d: Vector2 = map._screen_pos(WorldPosition.new(map.sim.region_id, tile.x * 1000, (tile.y + t_sz.y) * 1000, floor_id))
+		var out_col := Color("6ee88a") if ok_tpl else Color("ef7163")
+		map.draw_polyline(PackedVector2Array([p_a, p_b, p_c, p_d, p_a]), out_col, 2.2)
+		var cost_str := Templates.format_cost_short(Templates.get_template_cost(map.placement))
+		lines.assign([
+			"%s · %dx%d (%d m2) · Facing %s" % [String(tpl.get("label", "")), t_sz.x, t_sz.y, t_sz.x * t_sz.y, Templates.ROT_LABELS[rot_t & 3]],
+			"Cost: %s" % cost_str,
+			"Click to place · [U] Rotate · Right-Click / Esc: Exit" if ok_tpl else String(chk.get("reason", "Invalid placement")),
+		])
+		if not ok_tpl:
+			tint = Color("ef7163")
+	else:
+		var kind: int = ColonyInputController.tool_to_buildable_kind(map.placement)
+		if kind >= 0:
+			var start: Vector2i = map.designation_start_tile if map.selecting else tile
+			var tiles := ColonyInputController.get_build_tiles(start, tile, kind)
+			var valid := 0
+			var reason := ""
+			for candidate in tiles:
+				var error: String = map.blueprints.get_placement_error(map.sim, candidate, kind, floor_id)
+				var color := Color(0.3, 0.9, 0.65, 0.5) if error == "" else Color(1.0, 0.22, 0.18, 0.5)
+				map._draw_designation(candidate, color)
+				if error == "":
+					valid += 1
+				else:
+					reason = error
+				if map.isometric_mode and map.colony_atlas_tex != null:
+					var id := String(BlueprintManager.CATALOG[kind]["id"])
+					if id == "wood_door":
+						id = "wood_door_closed"
+					var pos: Vector2 = map._screen_pos(WorldPosition.new(map.sim.region_id, candidate.x * 1000 + 500, candidate.y * 1000 + 500, floor_id))
+					var bp_tex: Texture2D = IsoConst.EXTRA_COLONY_ATLAS if IsoConst.EXTRA_COLONY_RECTS.has(id) else map.colony_atlas_tex
+					var bp_src: Rect2 = IsoConst.EXTRA_COLONY_RECTS.get(id, IsoConst.COLONY_RECTS.get(id, IsoConst.COLONY_RECTS["blueprint_frame"]))
+					map.draw_texture_rect_region(bp_tex, Rect2(pos - Vector2(32, 64) * map.zoom_level, Vector2(IsoConst.CELL_W, IsoConst.CELL_H) * map.zoom_level), bp_src, Color(color, 0.6))
+			var costs := PackedStringArray()
+			for mat in BlueprintManager.CATALOG[kind]["cost"]:
+				costs.append("%d %s" % [int(BlueprintManager.CATALOG[kind]["cost"][mat]) * valid, mat])
+			lines.assign(["%s · %d tile(s) · %s" % [BlueprintManager.CATALOG[kind]["label"], valid, ", ".join(costs)], reason if valid == 0 else "Release / click to plan · Right-click: exit tool"])
+			if valid == 0:
+				tint = Color("ef7163")
+		else:
+			var bp: Dictionary = map.blueprints.get_blueprint_at(map.sim.region_id, tile, floor_id)
+			if map.placement != "":
+				var start: Vector2i = map.designation_start_tile if map.selecting else tile
+				var min_t := start.min(tile)
+				var max_t := start.max(tile)
+				var rect_w := max_t.x - min_t.x + 1
+				var rect_h := max_t.y - min_t.y + 1
+				var area := rect_w * rect_h
+				if map.placement == "chop_tree":
+					tint = Color("6ee88a")
+					var hit_trees: Array[Vector2i] = []
+					if map.selecting:
+						var drag_box := Rect2(map.select_start, map.select_end - map.select_start).abs()
+						hit_trees = ColonyJobScanner.find_trees_in_screen_box(map, drag_box, min_t, max_t, floor_id)
+					else:
+						hit_trees = ColonyJobScanner.find_trees_near_screen_pos(map, mouse, floor_id)
+					for t_t: Vector2i in hit_trees:
+						map._draw_designation(t_t, Color(0.35, 0.92, 0.45, 0.55))
+					if hit_trees.is_empty():
+						map._draw_designation(tile, Color(0.9, 0.7, 0.3, 0.28))
+					lines.assign(["Chop Trees [C] · %d tree(s) targeted" % hit_trees.size(), "Click or drag over trees · Right-Click / Esc: Cancel"])
+				elif map.placement == "deconstruct" or map.placement == "cancel":
+					tint = Color("ef9b52") if map.placement == "deconstruct" else Color("ef7163")
+					if area <= 900:
+						for ty in range(min_t.y, max_t.y + 1):
+							for tx in range(min_t.x, max_t.x + 1):
+								map._draw_designation(Vector2i(tx, ty), Color(tint, 0.38))
+					var tool_lbl := "Deconstruct [Del]" if map.placement == "deconstruct" else "Cancel Orders"
+					lines.assign(["%s · %dx%d (%d tiles)" % [tool_lbl, rect_w, rect_h, area], "Click or drag region · Right-Click / Esc: Exit"])
+				elif map.placement.begins_with("zone_"):
+					var z_lbl := "Stockpile Zone [P]"
+					tint = Color("e6a952")
+					if map.placement == "zone_growing":
+						z_lbl = "Growing Zone"
+						tint = Color("7ad46e")
+					elif map.placement == "zone_home":
+						z_lbl = "Home Zone [J]"
+						tint = Color("63e0e8")
+					elif map.placement == "zone_clear":
+						z_lbl = "Clear Zone"
+						tint = Color("ef7163")
+					if area <= 900:
+						for ty in range(min_t.y, max_t.y + 1):
+							for tx in range(min_t.x, max_t.x + 1):
+								map._draw_designation(Vector2i(tx, ty), Color(tint, 0.36))
+					lines.assign(["%s · %dx%d (%d tiles)" % [z_lbl, rect_w, rect_h, area], "Click or drag to paint · Right-Click / Esc: Exit"])
+				elif map.placement == "salvage_vehicle":
+					tint = Color("e6a952")
+					map._draw_designation(tile, Color(0.95, 0.72, 0.22, 0.42))
+					lines.assign(["Salvage Vehicles [V] · %dx%d" % [rect_w, rect_h], "Click/drag street cars -> Scrap, Components, Fuel"])
+				elif map.placement == "scavenge_building":
+					tint = Color("63e0e8")
+					map._draw_designation(tile, Color(0.38, 0.88, 0.92, 0.42))
+					lines.assign(["Scavenge Building", "Click a building to loot modern supplies & Area Maps"])
+				elif map.placement == "scout_recon":
+					tint = Color("8bd48b")
+					map._draw_designation(tile, Color(0.55, 0.84, 0.55, 0.45))
+					lines.assign(["Scout Recon [O] -> (%d, %d)" % [tile.x, tile.y], "Click to dispatch Scout to reveal Fog of War"])
+			elif not bp.is_empty():
+				var missing := PackedStringArray()
+				var materials := BlueprintManager.get_missing_materials(bp)
+				for mat in materials:
+					missing.append("%d %s" % [int(materials[mat]), mat])
+				lines.assign([String(bp["label"]) + (" · Needs " + ", ".join(missing) if not missing.is_empty() else " · Materials delivered"), BlueprintManager.get_status(bp, map.scheduler, map.colonists, map.tactical_paused)])
+			elif map.pawn != null and not map.pawn.is_drafted:
+				var hover_trees: Array[Vector2i] = ColonyJobScanner.find_trees_near_screen_pos(map, mouse, floor_id)
+				if not hover_trees.is_empty():
+					tint = Color("8bd48b")
+					map._draw_designation(hover_trees[0], Color(0.35, 0.92, 0.45, 0.42))
+					lines.assign(["Tree (%d, %d)" % [hover_trees[0].x, hover_trees[0].y], "Right-Click to Chop immediately"])
+				else:
+					var gitems: Array = map.sim.get_ground_items_at_tile(tile, floor_id)
+					if not gitems.is_empty():
+						tint = Color("f5d27a")
+						var it_lbl := "%s (%d)" % [String(gitems[0].get("item_type", "Item")).capitalize(), int(gitems[0].get("count", 1))]
+						lines.assign([it_lbl, "Right-Click to Haul to Stockpile [P]"])
+	if lines.is_empty():
+		return
+	var width := 280.0
+	for line in lines:
+		width = maxf(width, map.font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 24.0)
+	var box_h: float = 18.0 + float(lines.size()) * 19.0
+	var origin := Vector2(clampf(mouse.x + 20.0, 16.0, vp.x - width - 16.0), clampf(mouse.y + 22.0, 210.0, vp.y - 210.0))
+	map.draw_rect(Rect2(origin, Vector2(width, box_h)), Color(0.03, 0.06, 0.07, 0.96))
+	map.draw_rect(Rect2(origin, Vector2(width, box_h)), tint, false, 1.0)
+	for i in lines.size():
+		map.draw_string(map.font, origin + Vector2(10.0, 21.0 + i * 20.0), lines[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, tint if i == 0 else Color("e0dfca"))
+

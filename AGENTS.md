@@ -63,3 +63,4 @@ sang Quản lý Căn cứ kiểu RimWorld (Mốc 4 → Mốc 7)**.
 - Không ghi API key, bearer token hoặc capability record vào tài liệu/source control.
 - Không tuyên bố một mốc hoặc hệ thống đã hoàn thành khi chưa có mã thực thi và vượt qua bộ test tương ứng.
 - Cập nhật `docs/AI_INTEGRATION.md` và `docs/TIEN_DO_DU_AN.md` khi hoàn thành từng mốc hoặc thay đổi cấu hình.
+- **Quy tắc kích thước file & tách module**: Giữ mỗi file `.gd` gọn quanh **≤ 500 dòng**. Khi thêm tính năng hoặc hệ thống mới, **ưu tiên tạo file/module mới** (đặt đúng thư mục `src/` hoặc `scripts/` theo chức năng và ủy quyền từ lớp điều phối) thay vì nhồi thêm code vào các file hiện có để tránh loạn code và giúp AI dễ đọc/quản lý.

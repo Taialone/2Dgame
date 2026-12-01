@@ -11,6 +11,8 @@ const IsoRenderer = preload("res://src/world/render/world_iso_renderer.gd")
 const VehicleRenderer = preload("res://src/world/render/world_vehicle_renderer.gd")
 const InputController = preload("res://src/colony/ui/colony_input_controller.gd")
 const SaveManager = preload("res://src/colony/save/colony_save_manager.gd")
+const PortalManager = preload("res://src/world/gameplay/world_portal_manager.gd")
+const M3Actions = preload("res://scripts/world/world_m3_actions.gd")
 const ColonyMinimap = preload("res://src/colony/ui/colony_minimap.gd")
 const SpawnFinder = preload("res://src/world/streaming/world_spawn_finder.gd")
 const ColonistStepper = preload("res://src/colony/pawn/colonist_sim_stepper.gd")
@@ -168,7 +170,6 @@ var pending_wanderers: Array[ColonistPawn] = []
 var last_event_msg := ""
 var font: Font = ThemeDB.fallback_font
 
-
 func _ready() -> void:
 	ground_layer.z_index = -2
 	add_child(ground_layer)
@@ -187,7 +188,6 @@ func _ready() -> void:
 	if get_tree().current_scene == self:
 		InputController.open_leader_dialog(self)
 
-
 func _notification(what: int) -> void:
 	match what:
 		NOTIFICATION_WM_MOUSE_EXIT:
@@ -199,12 +199,10 @@ func _notification(what: int) -> void:
 		NOTIFICATION_APPLICATION_FOCUS_IN, NOTIFICATION_WM_WINDOW_FOCUS_IN:
 			window_focused = true
 
-
 func _exit_tree() -> void:
 	_clear_chunk_render_cache()
 	if sim != null and sim.streamer is AsyncChunkStreamer:
 		(sim.streamer as AsyncChunkStreamer).wait_for_all_pending()
-
 
 func _clear_chunk_render_cache() -> void:
 	for entry_var: Variant in chunk_render_cache.values():
@@ -228,10 +226,8 @@ func _clear_chunk_render_cache() -> void:
 	_hud_prov_chunk_id = ""
 	_hud_prov_name = ""
 
-
 func _preload_actor_textures() -> void:
 	VehicleRenderer.preload_actor_and_vehicle_textures(player_textures, zombie_textures, vehicle_textures)
-
 
 func _load_world_mode(national_mode: bool) -> void:
 	admin_request += 1
@@ -317,13 +313,11 @@ func _load_world_mode(national_mode: bool) -> void:
 	exploration.refresh_visibility(sim, colonists)
 	queue_redraw()
 
-
 func _invalidate_terrain_cache() -> void:
 	chunk_cache_rev += 1
 	terrain_cache_key.clear()
 	minimap.mark_dirty()
 	queue_redraw()
-
 
 func _invalidate_chunk_cache(cid: String) -> void:
 	if chunk_render_cache.has(cid):
@@ -342,117 +336,17 @@ func _invalidate_chunk_cache(cid: String) -> void:
 	minimap.mark_dirty()
 	queue_redraw()
 
-
 func is_in_supermarket_interior() -> bool:
 	return not supermarket_interior.is_empty()
 
-
-func _ensure_supermarket_interior_chunk(w: int, h: int) -> ChunkData:
-	var rid := String(sim.region_id)
-	var int_ck := ChunkKey.new(rid, 0, 0, 1)
-	var cid := int_ck.to_id()
-	var ch := ChunkData.new(int_ck, ChunkData.TileType.WALL)
-	for ty in range(1, h - 1):
-		for tx in range(1, w - 1):
-			ch.set_tile(tx, ty, ChunkData.TileType.FLOOR)
-	var exit_y := floori(float(h) * 0.5)
-	ch.set_tile(w - 1, exit_y, ChunkData.TileType.DOOR_OPEN)
-	sim.streamer.loaded_chunks[cid] = ch
-	return ch
-
+func _ensure_supermarket_interior_chunk(w: int, h: int, b_ent: Dictionary = {}) -> ChunkData:
+	return PortalManager._ensure_supermarket_interior_chunk(self, w, h, b_ent)
 
 func _find_nearby_supermarket_entrance(pawn_ref: ColonistPawn) -> Dictionary:
-	if pawn_ref == null or sim == null or sim.streamer == null:
-		return {}
-	var pt := pawn_ref.get_tile_coords()
-	var best_ent: Dictionary = {}
-	var best_d := 2.4
-	for ch_raw: Variant in sim.streamer.loaded_chunks.values():
-		var ch := ch_raw as ChunkData
-		if ch == null or ch.key.floor_id != 0:
-			continue
-		for ent: Dictionary in ch.entities:
-			if String(ent.get("role", ent.get("kind", ""))) != "building":
-				continue
-			var meta: Dictionary = ent.get("meta", {}) as Dictionary
-			if String(meta.get("archetype", "")) != "supermarket_vn" or not meta.has("entrance_tile"):
-				continue
-			var et := meta["entrance_tile"] as Vector2i
-			var d := Vector2(pt).distance_to(Vector2(et))
-			if d <= best_d:
-				best_d = d
-				best_ent = ent
-	return best_ent
-
+	return PortalManager._find_nearby_supermarket_entrance(self, pawn_ref)
 
 func try_toggle_supermarket_portal(pawn_ref: ColonistPawn) -> bool:
-	if pawn_ref == null or pawn_ref.downed or sim == null or sim.streamer == null:
-		return false
-	if is_in_supermarket_interior():
-		var exit_t: Vector2i = supermarket_interior.get("exit_tile", Vector2i(12, 10)) as Vector2i
-		if Vector2(pawn_ref.get_tile_coords()).distance_to(Vector2(exit_t)) <= 2.4:
-			var ret_pos := supermarket_interior.get("return_pos") as WorldPosition
-			var prev_zoom := float(supermarket_interior.get("prev_zoom", 1.0))
-			supermarket_interior.clear()
-			zoom_level = prev_zoom
-			target_zoom_level = prev_zoom
-			_zoom_animating = false
-			if ret_pos != null:
-				pawn_ref.pos = ret_pos.duplicate_pos()
-				pawn_ref.clear_navigation()
-				pawn_ref.set_meta("facing_metric", Vector2(1.0, 0.0))
-				pawn_ref.facing = FloatingOrigin.meters_to_iso(_rotate_local(Vector2(1.0, 0.0))).normalized()
-				if pawn_ref == pawn:
-					facing_dir = pawn_ref.facing
-				sim.player_pos = ret_pos.duplicate_pos()
-				camera_focus_world_pos = ret_pos.duplicate_pos()
-			_sm_interior_mesh = null
-			_sm_interior_sig.clear()
-			last_event_msg = "Exited Supermarket"
-			_refresh_window()
-			queue_redraw()
-			return true
-		return false
-
-	var b_ent := _find_nearby_supermarket_entrance(pawn_ref)
-	if b_ent.is_empty():
-		return false
-	var meta: Dictionary = b_ent.get("meta", {}) as Dictionary
-	var sz: Vector2i = meta.get("interior_size", Vector2i(14, 20)) as Vector2i
-	var int_zoom: float = float(meta.get("interior_zoom", 1.15))
-	_ensure_supermarket_interior_chunk(sz.x, sz.y)
-	var exit_y := floori(float(sz.y) * 0.5)
-	var exit_tile := Vector2i(sz.x - 2, exit_y)
-	var door_tile := Vector2i(sz.x - 1, exit_y)
-	var center_pos := WorldPosition.from_meters(sim.region_id, float(sz.x) * 0.5, float(sz.y) * 0.5, 1)
-	supermarket_interior = {
-		"entity_id": String(b_ent.get("entity_id", "")),
-		"size": sz,
-		"zoom": int_zoom,
-		"prev_zoom": zoom_level,
-		"center_pos": center_pos,
-		"exit_tile": exit_tile,
-		"door_tile": door_tile,
-		"return_pos": pawn_ref.pos.duplicate_pos(),
-		"floor_id": 1,
-	}
-	pawn_ref.pos = WorldPosition.from_meters(sim.region_id, float(exit_tile.x) + 0.5, float(exit_tile.y) + 0.5, 1)
-	pawn_ref.clear_navigation()
-	pawn_ref.set_meta("facing_metric", Vector2(-1.0, 0.0))
-	pawn_ref.facing = FloatingOrigin.meters_to_iso(_rotate_local(Vector2(-1.0, 0.0))).normalized()
-	if pawn_ref == pawn:
-		facing_dir = pawn_ref.facing
-	sim.player_pos = pawn_ref.pos.duplicate_pos()
-	camera_focus_world_pos = center_pos.duplicate_pos()
-	zoom_level = int_zoom
-	target_zoom_level = int_zoom
-	_zoom_animating = false
-	_sm_interior_mesh = null
-	_sm_interior_sig.clear()
-	last_event_msg = "Entered Supermarket (%dx%dm) · Press [E] at exit door to leave" % [sz.x, sz.y]
-	queue_redraw()
-	return true
-
+	return PortalManager.try_toggle_supermarket_portal(self, pawn_ref)
 
 func _get_active_indoor_room_or_building(target_pawn: ColonistPawn = null) -> Dictionary:
 	var p := target_pawn if target_pawn != null else pawn
@@ -463,7 +357,6 @@ func _get_active_indoor_room_or_building(target_pawn: ColonistPawn = null) -> Di
 		return b
 	return room_detector.get_room_at(p.get_tile_coords())
 
-
 func _sync_all_indoor_buildings() -> void:
 	active_indoor_buildings.clear()
 	for c_pawn in colonists:
@@ -472,253 +365,56 @@ func _sync_all_indoor_buildings() -> void:
 			active_indoor_buildings.append(b)
 	active_indoor_building = _get_active_indoor_room_or_building(pawn)
 
-
 func _collect_visible_unrescued_survivors() -> Array[Dictionary]:
 	return SpawnFinder.collect_visible_unrescued_survivors(sim)
 
-
 func rename_leader(new_name: String) -> void:
-	var cleaned := new_name.strip_edges().left(20)
-	if cleaned.is_empty():
-		cleaned = "Leader"
-	leader_name = cleaned
-	var leader := Leadership.find_leader(colonists)
-	if leader != null:
-		leader.display_name = leader_name
-	last_event_msg = "%s leads the survivors · %s" % [leader_name, Leadership.get_command_label(colonists)]
-	queue_redraw()
-
+	M3Actions.rename_leader(self, new_name)
 
 func save_game(is_auto: bool = false, path: String = "") -> Dictionary:
-	var target := path if path != "" else SaveManager.DEFAULT_SAVE_PATH
-	var res := SaveManager.save_to_file(self, target)
-	if bool(res.get("ok", false)):
-		last_event_msg = "Autosaved colony progress." if is_auto else "Saved colony progress [F5]."
-	else:
-		last_event_msg = "Save failed: %s" % String(res.get("reason", "unknown"))
-	queue_redraw()
-	return res
-
+	return M3Actions.save_game(self, is_auto, path)
 
 func load_game(path: String = "") -> Dictionary:
-	var target := path if path != "" else SaveManager.DEFAULT_SAVE_PATH
-	var res := SaveManager.load_from_file(self, target)
-	if bool(res.get("ok", false)):
-		_autosave_accum = 0.0
-		last_event_msg = "Loaded backup save!" if bool(res.get("used_backup", false)) else "Loaded saved colony [F9]."
-	else:
-		last_event_msg = "Load failed: %s" % String(res.get("reason", "no save"))
-	queue_redraw()
-	return res
-
+	return M3Actions.load_game(self, path)
 
 func emit_noise_ripple(wpos: WorldPosition, radius_m: float) -> void:
-	if wpos == null or radius_m <= 0.0:
-		return
-	noise_ripples.append({"pos": wpos.duplicate_pos(), "radius_m": radius_m, "ttl": 0.85, "max_ttl": 0.85})
-
+	M3Actions.emit_noise_ripple(self, wpos, radius_m)
 
 func get_direct_controlled_pawn() -> ColonistPawn:
-	if direct_control_pawn_id != "":
-		for cp: ColonistPawn in colonists:
-			if cp != null and cp.pawn_id == direct_control_pawn_id and not cp.downed and not cp.on_expedition:
-				return cp
-	if pawn != null and not pawn.downed and not pawn.on_expedition:
-		return pawn
-	return Leadership.find_leader(colonists)
-
+	return M3Actions.get_direct_controlled_pawn(self)
 
 func _validate_commander_mode() -> void:
-	if not commander_mode:
-		return
-	var target := get_direct_controlled_pawn()
-	if target == null or target.downed or target.on_expedition:
-		if target != null:
-			target.player_controlled = false
-		commander_mode = false
-		direct_control_pawn_id = ""
-		last_event_msg = "Controlled survivor unavailable · Management Mode"
-
+	M3Actions._validate_commander_mode(self)
 
 func recruit_survivor(profile: Dictionary, at_tile: Vector2i = Vector2i(2147483647, 2147483647)) -> ColonistPawn:
-	var eid := String(profile.get("entity_id", ""))
-	if eid != "":
-		for existing in colonists:
-			if existing.pawn_id == eid:
-				return existing
-	if not Leadership.can_recruit(colonists):
-		var leader := Leadership.find_leader(colonists)
-		last_event_msg = "Command Cap reached (%d/%d) · Earn Renown to lead more survivors" % [Leadership.follower_count(colonists), Leadership.get_command_cap(leader)]
-		return null
-	if eid != "":
-		sim.streamer.set_entity_delta(eid, {"rescued": true})
-	var tile := at_tile if at_tile.x != 2147483647 else Vector2i(int(profile.get("tile_x", pawn.get_tile_coords().x)), int(profile.get("tile_y", pawn.get_tile_coords().y)))
-	var floor_id := int(profile.get("floor_id", pawn.pos.floor_id))
-	var spawn_pos := WorldPosition.from_meters(sim.region_id, float(tile.x) + 0.5, float(tile.y) + 0.5, floor_id)
-	var new_pawn := storyteller.build_colonist_from_profile(profile, spawn_pos, colonists.size() + 1)
-	new_pawn.loyalty = 85.0
-	colonists.append(new_pawn)
-	Leadership.add_renown(colonists, Leadership.RENOWN_RESCUE)
-	_refresh_window()
-	last_event_msg = "%s (%s) joined the colony! (Total: %d)" % [new_pawn.display_name, new_pawn.role_title, colonists.size()]
-	queue_redraw()
-	return new_pawn
-
+	return M3Actions.recruit_survivor(self, profile, at_tile)
 
 func trigger_storyteller_distress(with_guards: bool = false) -> Dictionary:
-	var ev := storyteller.trigger_radio_distress(sim, pawn.pos, zombie_mgr if with_guards else null)
-	if ev.has("survivor"):
-		var surv := ev["survivor"] as Dictionary
-		if with_guards:
-			surv["guarded"] = true
-		ColonyJobRunner.designate_rescue_survivor(sim, scheduler, surv, pawn.pos.floor_id)
-		last_event_msg = String(ev.get("message", ""))
-		queue_redraw()
-	return ev
-
+	return M3Actions.trigger_storyteller_distress(self, with_guards)
 
 func _ensure_starter_stockpile() -> void:
-	if not zones.get_tiles_of_type(ZoneManager.ZoneType.STOCKPILE).is_empty():
-		return
-	var origin := pawn.get_tile_coords()
-	var fid := pawn.pos.floor_id
-	var offsets: Array[Vector2i] = [
-		Vector2i(2, 0), Vector2i(2, 2), Vector2i(-3, 0), Vector2i(0, 2),
-		Vector2i(-3, -3), Vector2i(3, -2), Vector2i(1, 3), Vector2i(-2, 2)
-	]
-	var chosen_start := Vector2i(2147483647, 2147483647)
-	for off: Vector2i in offsets:
-		var base: Vector2i = origin + off
-		var valid := true
-		for dy in 2:
-			for dx in 2:
-				var t: Vector2i = base + Vector2i(dx, dy)
-				if not sim.is_tile_walkable(t.x, t.y, fid) or ColonyJobScanner.has_tree_at(sim, t, fid):
-					valid = false
-					break
-			if not valid:
-				break
-		if valid:
-			chosen_start = base
-			break
-	if chosen_start.x == 2147483647:
-		chosen_start = origin + Vector2i(2, 0)
-	var min_t := chosen_start
-	var max_t := chosen_start + Vector2i(1, 1)
-	zones.paint_rect(origin - Vector2i(3, 3), origin + Vector2i(3, 3), ZoneManager.ZoneType.HOME, fid)
-	zones.paint_rect(min_t, max_t, ZoneManager.ZoneType.STOCKPILE, fid)
-	ColonyJobRunner.queue_missing_haul_jobs(sim, zones, scheduler)
-	_refresh_window()
-
+	M3Actions._ensure_starter_stockpile(self)
 
 func persuade_wanderer(candidate: ColonistPawn) -> Dictionary:
-	if candidate == null or not pending_wanderers.has(candidate):
-		return {"ok": false, "reason": "No candidate"}
-	if not Leadership.can_recruit(colonists):
-		var leader_cap := Leadership.find_leader(colonists)
-		last_event_msg = "Command Cap reached (%d/%d) · Earn Renown to lead more survivors" % [Leadership.follower_count(colonists), Leadership.get_command_cap(leader_cap)]
-		return {"ok": false, "reason": last_event_msg}
-	var req: Dictionary = candidate.recruit_requirement
-	if not req.is_empty():
-		var leader := Leadership.find_leader(colonists)
-		var req_renown := int(req.get("renown", 0))
-		var leader_ren := leader.renown if leader != null else 0
-		if leader_ren < req_renown:
-			last_event_msg = "%s requires %d Renown to join (have %d)" % [candidate.display_name, req_renown, leader_ren]
-			return {"ok": false, "reason": last_event_msg}
-		var req_item := String(req.get("item_type", ""))
-		var req_cnt := int(req.get("item_count", 0))
-		if req_item != "" and req_cnt > 0:
-			var sp := sim.get_colony_resource_ledger(zones).get("stockpile", {}) as Dictionary
-			var have_cnt := int(sp.get(req_item, 0))
-			if have_cnt < req_cnt:
-				last_event_msg = "%s requires %d %s in stockpile to join (have %d)" % [candidate.display_name, req_cnt, req_item, have_cnt]
-				return {"ok": false, "reason": last_event_msg}
-			sim.consume_colony_item(req_item, req_cnt, zones)
-	pending_wanderers.erase(candidate)
-	candidate.loyalty = 75.0
-	colonists.append(candidate)
-	_refresh_window()
-	last_event_msg = "%s (%s) joined the colony! (Total: %d)" % [candidate.display_name, candidate.role_title, colonists.size()]
-	queue_redraw()
-	return {"ok": true, "reason": ""}
-
+	return M3Actions.persuade_wanderer(self, candidate)
 
 func accept_wanderer(candidate: ColonistPawn) -> void:
-	persuade_wanderer(candidate)
-
+	M3Actions.accept_wanderer(self, candidate)
 
 func decline_wanderer(candidate: ColonistPawn) -> void:
-	if candidate == null:
-		return
-	pending_wanderers.erase(candidate)
-	last_event_msg = "Declined %s · They moved on." % candidate.display_name
-	queue_redraw()
-
+	M3Actions.decline_wanderer(self, candidate)
 
 func check_exploration_survivor_offer(newly_explored: int) -> ColonistPawn:
-	if newly_explored <= 0 or sim == null or pawn == null:
-		return null
-	_explored_for_survivor_accum += newly_explored
-	if _explored_for_survivor_accum < EXPLORE_CELLS_PER_SURVIVOR_OFFER:
-		return null
-	if not pending_wanderers.is_empty() or colonists.size() >= ApocalypseStoryteller.MAX_AUTO_COLONISTS:
-		return null
-	_explored_for_survivor_accum = 0
-	var ev := storyteller.trigger_wanderer_joins(sim, pawn.pos, colonists.size() + 1, false)
-	var np: ColonistPawn = (ev["wanderer"] if ev.has("wanderer") else ev.get("colonist")) as ColonistPawn
-	if np != null:
-		if not pending_wanderers.has(np):
-			pending_wanderers.append(np)
-		last_event_msg = "Survivor discovered while exploring: %s (%s) requests to join!" % [np.display_name, np.role_title]
-		queue_redraw()
-	return np
-
+	return M3Actions.check_exploration_survivor_offer(self, newly_explored)
 
 func capture_prisoner(raider: ColonistPawn) -> bool:
-	if raider == null or prisoners.has(raider):
-		return false
-	raider.is_prisoner = true
-	raider.downed = false
-	raider.is_drafted = false
-	raider.recruit_progress = 0.0
-	raider.loyalty = 35.0
-	prisoners.append(raider)
-	_refresh_window()
-	last_event_msg = "Captured %s (%s) · Guard/convert over time" % [raider.display_name, raider.role_title]
-	queue_redraw()
-	return true
-
+	return M3Actions.capture_prisoner(self, raider)
 
 func trigger_storyteller_wanderer(auto_accept: bool = true) -> ColonistPawn:
-	var ev := storyteller.trigger_wanderer_joins(sim, pawn.pos, colonists.size() + 1, false)
-	if ev.has("colonist") or ev.has("wanderer"):
-		var np: ColonistPawn = (ev["colonist"] if ev.has("colonist") else ev["wanderer"]) as ColonistPawn
-		if auto_accept and Leadership.can_recruit(colonists):
-			colonists.append(np)
-			_refresh_window()
-			last_event_msg = String(ev.get("message", ""))
-		else:
-			if not pending_wanderers.has(np):
-				pending_wanderers.append(np)
-			if auto_accept:
-				var leader := Leadership.find_leader(colonists)
-				last_event_msg = "Command Cap reached (%d/%d) · %s waits outside" % [Leadership.follower_count(colonists), Leadership.get_command_cap(leader), np.display_name]
-			else:
-				last_event_msg = "%s (%s) wants to join the colony!" % [np.display_name, np.role_title]
-		queue_redraw()
-		return np
-	return null
-
+	return M3Actions.trigger_storyteller_wanderer(self, auto_accept)
 
 func trigger_storyteller_raid(count_override: int = -1) -> Dictionary:
-	var ev := storyteller.trigger_zombie_raid(sim, pawn.pos, colonists.size(), zombie_mgr, count_override)
-	if not ev.is_empty():
-		raid_alert_timer = 12.0
-		last_event_msg = String(ev.get("message", ""))
-		queue_redraw()
-	return ev
-
+	return M3Actions.trigger_storyteller_raid(self, count_override)
 
 func _clear_all_physics_bodies() -> void:
 	for b in chunk_bodies.values():
@@ -726,23 +422,18 @@ func _clear_all_physics_bodies() -> void:
 			b.queue_free()
 	chunk_bodies.clear()
 
-
 func _sync_physics_bodies_for_loaded_chunks() -> void:
 	SpawnFinder.sync_physics_bodies_for_loaded_chunks(sim, physics_root, chunk_bodies)
 
-
 func _reposition_physics_bodies_after_origin_shift() -> void:
 	SpawnFinder.reposition_physics_bodies_after_origin_shift(sim, chunk_bodies)
-
 
 func _update_door_physics_shape(entity_id: String, is_open: bool) -> void:
 	terrain_cache_key.clear()
 	SpawnFinder.update_door_physics_shape(sim, chunk_bodies, entity_id, is_open)
 
-
 func is_strategic_zoom() -> bool:
 	return false
-
 
 func set_zoom_target(new_target: float, anchor_px: Vector2) -> void:
 	if is_in_supermarket_interior():
@@ -755,7 +446,6 @@ func set_zoom_target(new_target: float, anchor_px: Vector2) -> void:
 	zoom_anchor_screen = anchor_px
 	_zoom_animating = true
 	queue_redraw()
-
 
 func _step_smooth_zoom(delta: float) -> void:
 	if is_in_supermarket_interior():
@@ -789,7 +479,6 @@ func _step_smooth_zoom(delta: float) -> void:
 		_invalidate_terrain_cache()
 	queue_redraw()
 
-
 func compute_edge_scroll_dir(pos: Vector2, vp: Vector2) -> Vector2:
 	if not window_focused or not mouse_in_window:
 		return Vector2.ZERO
@@ -807,7 +496,6 @@ func compute_edge_scroll_dir(pos: Vector2, vp: Vector2) -> Vector2:
 	elif pos.y >= vp.y - EDGE_SCROLL_MARGIN_PX:
 		edge.y += 1.0
 	return edge
-
 
 func _process(delta: float) -> void:
 	if sim == null or sim.streamer == null:
@@ -930,7 +618,6 @@ func _process(delta: float) -> void:
 			last_event_msg = String(z_events[0])
 		queue_redraw()
 
-
 func _inspect_at_screen_pos(click_px: Vector2) -> void:
 	var wpos := screen_to_world_pos(click_px)
 	var east_m := float(wpos.east_mm) / 1000.0
@@ -940,14 +627,11 @@ func _inspect_at_screen_pos(click_px: Vector2) -> void:
 	last_inspection["east_m"] = east_m
 	last_inspection["north_m"] = north_m
 
-
 func _unhandled_key_input(event: InputEvent) -> void:
 	InputController.handle_key_input(self, event)
 
-
 func _unhandled_input(event: InputEvent) -> void:
 	InputController.handle_mouse_input(self, event)
-
 
 func rotate_camera(step_delta: int) -> void:
 	var next_rot := (camera_rotation + step_delta) & 3
@@ -956,7 +640,6 @@ func rotate_camera(step_delta: int) -> void:
 	camera_rotation = next_rot
 	terrain_cache_key.clear()
 	queue_redraw()
-
 
 func _rotate_local(v: Vector2) -> Vector2:
 	match camera_rotation & 3:
@@ -969,7 +652,6 @@ func _rotate_local(v: Vector2) -> Vector2:
 		_:
 			return v
 
-
 func _unrotate_local(v: Vector2) -> Vector2:
 	match camera_rotation & 3:
 		1:
@@ -981,7 +663,6 @@ func _unrotate_local(v: Vector2) -> Vector2:
 		_:
 			return v
 
-
 func _world_m_to_screen(local_m: Vector2, cam_local_m: Vector2, center_px: Vector2) -> Vector2:
 	if is_strategic_zoom():
 		var delta_s := local_m - cam_local_m
@@ -992,18 +673,15 @@ func _world_m_to_screen(local_m: Vector2, cam_local_m: Vector2, center_px: Vecto
 	var delta_m := _rotate_local(local_m - cam_local_m)
 	return center_px + Vector2(delta_m.x, -delta_m.y) * px_per_meter_topdown * zoom_level
 
-
 func _tile_hash(tx: int, ty: int) -> int:
 	var h := (tx * 374761393 + ty * 668265263) & 0x7FFFFFFF
 	h = ((h ^ (h >> 13)) * 1274126177) & 0x7FFFFFFF
 	return h ^ (h >> 16)
 
-
 func _has_tree_prop(tx: int, ty: int, tile_type: int) -> bool:
 	if tile_type != ChunkData.TileType.GRASS:
 		return false
 	return ColonyJobScanner.tree_seed_matches(tx, ty)
-
 
 func _should_hide_roof_at(tx: int, ty: int) -> bool:
 	if roof_mode == RoofMode.HIDE_ALL:
@@ -1011,6 +689,9 @@ func _should_hide_roof_at(tx: int, ty: int) -> bool:
 	if roof_mode == RoofMode.SHOW_ALL:
 		return false
 	for b in active_indoor_buildings:
+		var b_meta: Dictionary = b.get("meta", {}) as Dictionary
+		if bool(b_meta.get("portal_building", false)) or b_meta.has("entrance_tile"):
+			continue
 		if bool(b.get("player_room", false)):
 			if (b.get("tiles", {}) as Dictionary).has(Vector2i(tx, ty)):
 				return true
@@ -1018,21 +699,21 @@ func _should_hide_roof_at(tx: int, ty: int) -> bool:
 			return true
 	if active_indoor_building.is_empty():
 		return false
+	var a_meta: Dictionary = active_indoor_building.get("meta", {}) as Dictionary
+	if bool(a_meta.get("portal_building", false)) or a_meta.has("entrance_tile"):
+		return false
 	if bool(active_indoor_building.get("player_room", false)):
 		return (active_indoor_building.get("tiles", {}) as Dictionary).has(Vector2i(tx, ty))
 	return sim._point_matches_entity_bounds(float(tx) + 0.5, float(ty) + 0.5, active_indoor_building)
 
-
 func _draw() -> void:
 	IsoRenderer.draw_world(self)
-
 
 func _draw_designation(tile: Vector2i, tint: Color) -> void:
 	var corners := PackedVector2Array()
 	for corner: Vector2i in [tile, tile + Vector2i.RIGHT, tile + Vector2i.ONE, tile + Vector2i.DOWN]:
 		corners.append(_screen_pos(WorldPosition.new(sim.region_id, corner.x * 1000, corner.y * 1000)))
 	draw_colored_polygon(corners, tint)
-
 
 func _screen_delta(offset: Vector2) -> Vector2:
 	if is_strategic_zoom():
@@ -1041,7 +722,6 @@ func _screen_delta(offset: Vector2) -> Vector2:
 		return _unrotate_local(FloatingOrigin.iso_to_meters(offset / zoom_level))
 	return _unrotate_local(Vector2(offset.x, -offset.y) / (px_per_meter_topdown * zoom_level))
 
-
 func screen_to_world_pos(point: Vector2) -> WorldPosition:
 	var pos := camera_focus_world_pos.duplicate_pos()
 	var meters := _screen_delta(point - get_viewport_rect().size * 0.5)
@@ -1049,15 +729,12 @@ func screen_to_world_pos(point: Vector2) -> WorldPosition:
 	pos.north_mm += roundi(meters.y * 1000)
 	return pos
 
-
 func _screen_tile(point: Vector2) -> Vector2i:
 	return screen_to_world_pos(point).to_tile_coords()
-
 
 func _screen_pos(pos: WorldPosition) -> Vector2:
 	return _world_m_to_screen(sim.floating_origin.world_to_local_meters(pos),
 			sim.floating_origin.world_to_local_meters(camera_focus_world_pos), get_viewport_rect().size * 0.5)
-
 
 func _pan_camera(meters: Vector2) -> void:
 	if is_in_supermarket_interior():
@@ -1070,7 +747,6 @@ func _pan_camera(meters: Vector2) -> void:
 		_refresh_window()
 	if sim.floating_origin.update_for_camera(camera_focus_world_pos):
 		_reposition_physics_bodies_after_origin_shift()
-
 
 func _focus_camera(pos: WorldPosition) -> void:
 	if is_in_supermarket_interior():
@@ -1088,7 +764,6 @@ func _focus_camera(pos: WorldPosition) -> void:
 		_reposition_physics_bodies_after_origin_shift()
 	_refresh_window()
 
-
 func _get_selected_colonists() -> Array[ColonistPawn]:
 	var sel: Array[ColonistPawn] = []
 	for c_pawn in colonists:
@@ -1096,23 +771,19 @@ func _get_selected_colonists() -> Array[ColonistPawn]:
 			sel.append(c_pawn)
 	return sel
 
-
 func _find_unrescued_survivor_at(tile: Vector2i) -> Dictionary:
 	for surv in _collect_visible_unrescued_survivors():
 		if Vector2i(int(surv.get("tile_x", -999999)), int(surv.get("tile_y", -999999))) == tile:
 			return surv
 	return {}
 
-
 func _on_survivor_rescued(surv: Dictionary, tile: Vector2i) -> void:
 	recruit_survivor(surv, tile)
-
 
 func _on_vehicle_salvaged(vid: String) -> void:
 	parked_vehicles.erase(vid)
 	claimed_vehicles.erase(vid)
 	queue_redraw()
-
 
 func _refresh_window() -> void:
 	if is_in_supermarket_interior():
@@ -1136,14 +807,11 @@ func _refresh_window() -> void:
 		stream.anchored_chunks[key.to_id()] = key
 	stream.request_window_async(camera_focus_world_pos.to_chunk_key())
 
-
 func _order_move(tile: Vector2i) -> bool:
 	return _order_move_pawn(pawn, tile)
 
-
 func _order_move_pawn(target_pawn: ColonistPawn, tile: Vector2i) -> bool:
 	return ColonistStepper.order_move_pawn(self, target_pawn, tile)
-
 
 func _step_colonist(dt: float) -> void:
 	var p_res: Dictionary = power_mgr.step_power_and_spoilage(sim, dt)
@@ -1158,34 +826,26 @@ func _step_colonist(dt: float) -> void:
 			Exploration.step_scout_recon_continuation(self, c_r)
 	_pending_newly_explored += exploration.refresh_visibility(sim, colonists)
 
-
 func _step_single_colonist(c_pawn: ColonistPawn, dt: float) -> void:
 	ColonistStepper.step_single_colonist(self, c_pawn, dt)
-
 
 func _construction_site_occupied(tile: Vector2i, floor_id: int) -> bool:
 	return ColonistStepper.construction_site_occupied(self, tile, floor_id)
 
-
 func _designate(tile: Vector2i) -> void:
 	InputController.designate_rect(self, tile)
-
 
 func _open_work_menu(tile: Vector2i, point: Vector2) -> void:
 	InputController.open_work_menu(self, tile, point)
 
-
 func _find_walkable_tile_near(center: Vector2i, floor_id: int, used: Dictionary, max_r: int = 24) -> Dictionary:
 	return SpawnFinder.find_walkable_tile_near(sim, center, floor_id, used, max_r)
-
 
 func _is_near_vietnam_land(reader: VietnamReader, cx: int, cy: int) -> bool:
 	return SpawnFinder.is_near_vietnam_land(reader, cx, cy)
 
-
 func _submit_admin() -> void:
 	await SpawnFinder.submit_admin(self)
-
 
 func _complete_colonist_teleport(request: int, dest: WorldPosition, lat: float, lon: float, prov: String) -> void:
 	await SpawnFinder.complete_colonist_teleport(self, request, dest, lat, lon, prov)
