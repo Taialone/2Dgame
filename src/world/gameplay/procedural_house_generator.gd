@@ -149,8 +149,8 @@ static func _stamp_house(
 			var is_edge := (dx == 0 or dx == w - 1 or dy == 0 or dy == h_len - 1)
 			chunk.set_tile(lx0 + dx, ly0 + dy, ChunkData.TileType.WALL if is_edge else ChunkData.TileType.FLOOR)
 
-	# Pick door side: 0=South, 1=North, 2=West, 3=East.
-	var resolved_side := door_side if door_side >= 0 else ((house_seed >> 11) & 1)
+	# Pick door side: 0=South, 1=North, 2=West, 3=East (default 3=+X to match build-construction portal orientation).
+	var resolved_side := door_side if door_side >= 0 else 3
 	var half_w := floori(float(w) / 2.0)
 	var half_h := floori(float(h_len) / 2.0)
 	var door_lx := lx0 + half_w
@@ -224,6 +224,7 @@ static func _stamp_house(
 			"poi_role": poi_role,
 			"entrance_tile": entrance_tile,
 			"portal_building": true,
+			"solid_exterior": true,
 			"interior_size": Vector2i(w, h_len),
 			"style_seed": house_seed,
 		},
@@ -232,12 +233,18 @@ static func _stamp_house(
 	if archetype != "supermarket_vn":
 		_furnish_building_interior(chunk, base_tx, base_ty, Rect2i(lx0, ly0, w, h_len), archetype, house_seed, house_id, true)
 
-	# Deterministic trapped Survivor Encounter inside procedural houses.
+	# Build-construction rule: exterior footprint is solid WALL on floor_id=0; entry is exclusively via [E] portal to floor_id=1.
+	for dy_w in h_len:
+		for dx_w in w:
+			chunk.set_tile(lx0 + dx_w, ly0 + dy_w, ChunkData.TileType.WALL)
+	chunk.set_tile(ent_wx - base_tx, ent_wy - base_ty, ChunkData.TileType.GRASS)
+
+	# Deterministic trapped Survivor Encounter placed just outside entrance if solid exterior.
 	var surv_mod := 15 if sparse_survivor else 5
 	if archetype != "supermarket_vn" and (house_seed % surv_mod) < 2:
-		var surv_lx := lx0 + floori(float(w) / 2.0)
-		var surv_ly := ly0 + floori(float(h_len) / 2.0)
-		if chunk.get_tile(surv_lx, surv_ly) == ChunkData.TileType.FLOOR:
+		var surv_lx := ent_wx - base_tx
+		var surv_ly := ent_wy - base_ty
+		if surv_lx >= 0 and surv_lx < ChunkData.SIZE and surv_ly >= 0 and surv_ly < ChunkData.SIZE:
 			var prof: Dictionary = (SURVIVOR_PROFILES[absi(house_seed) % SURVIVOR_PROFILES.size()] as Dictionary).duplicate(true)
 			chunk.add_entity({
 				"entity_id": "%s_survivor" % house_id,

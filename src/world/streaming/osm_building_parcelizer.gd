@@ -91,7 +91,8 @@ static func _place_road_facing_door(
 	road_tiles: Array[Vector2i],
 	x0: int,
 	y0: int,
-	b_id: String
+	b_id: String,
+	solid_exterior: bool = true
 ) -> Vector2i:
 	if wall_tiles.is_empty():
 		return Vector2i(-999999, -999999)
@@ -137,14 +138,15 @@ static func _place_road_facing_door(
 			if cand.y < chosen.y or (cand.y == chosen.y and cand.x < chosen.x):
 				chosen = cand
 
-	chunk.set_tile(chosen.x, chosen.y, LAND_KIND.DOOR_CLOSED)
-	chunk.add_entity({
-		"kind": "door",
-		"entity_id": "%s/door" % b_id,
-		"tile_x": x0 + chosen.x,
-		"tile_y": y0 + chosen.y,
-		"default_open": false,
-	})
+	if not solid_exterior:
+		chunk.set_tile(chosen.x, chosen.y, LAND_KIND.DOOR_CLOSED)
+		chunk.add_entity({
+			"kind": "door",
+			"entity_id": "%s/door" % b_id,
+			"tile_x": x0 + chosen.x,
+			"tile_y": y0 + chosen.y,
+			"default_open": false,
+		})
 	for d_off: Vector2i in [Vector2i(0, -1), Vector2i(0, 1), Vector2i(-1, 0), Vector2i(1, 0)]:
 		var nx := chosen.x + d_off.x
 		var ny := chosen.y + d_off.y
@@ -224,9 +226,12 @@ static func _parcelize_residential_block(
 					"kind": "building", "role": "building", "id": b_id, "entity_id": b_id,
 					"name": "Neighborhood Supermarket", "poi_role": "market",
 					"bounds": Rect2i(x0 + cx_m, y0 + cy_m, sm_w, sm_h),
-					"meta": {"levels": 1, "inferred_levels": false, "poi_role": "market", "btype": "supermarket", "archetype": "supermarket_vn", "roof_rects": [Rect2i(x0 + cx_m, y0 + cy_m, sm_w, sm_h)], "entrance_tile": sm_ent, "portal_building": true, "interior_size": Vector2i(sm_w, sm_h), "style_seed": h_base},
+					"meta": {"levels": 1, "inferred_levels": false, "poi_role": "market", "btype": "supermarket", "archetype": "supermarket_vn", "roof_rects": [Rect2i(x0 + cx_m, y0 + cy_m, sm_w, sm_h)], "entrance_tile": sm_ent, "portal_building": true, "solid_exterior": true, "interior_size": Vector2i(sm_w, sm_h), "style_seed": h_base},
 				})
 				HouseGen._furnish_building_interior(chunk, x0, y0, Rect2i(cx_m, cy_m, sm_w, sm_h), "supermarket_vn", h_base, b_id, false)
+				for py in range(cy_m, cy_m + sm_h):
+					for px in range(cx_m, cx_m + sm_w):
+						chunk.set_tile(px, py, LAND_KIND.WALL)
 				return true
 
 	# Otherwise parcelize into compact 6..8m x 6..8m 1-2 story Vietnamese houses with 2m alleys
@@ -298,9 +303,12 @@ static func _parcelize_residential_block(
 				"kind": "building", "role": "building", "id": sub_id, "entity_id": sub_id,
 				"name": "", "poi_role": role,
 				"bounds": Rect2i(x0 + lx0, y0 + ly0, lw, l_h),
-				"meta": {"levels": lvs, "inferred_levels": false, "poi_role": role, "btype": "house", "archetype": arch, "roof_rects": [Rect2i(x0 + lx0, y0 + ly0, lw, l_h)], "entrance_tile": p_ent, "portal_building": true, "interior_size": Vector2i(lw, l_h), "style_seed": lh},
+				"meta": {"levels": lvs, "inferred_levels": false, "poi_role": role, "btype": "house", "archetype": arch, "roof_rects": [Rect2i(x0 + lx0, y0 + ly0, lw, l_h)], "entrance_tile": p_ent, "portal_building": true, "solid_exterior": true, "interior_size": Vector2i(lw, l_h), "style_seed": lh},
 			})
 			HouseGen._furnish_building_interior(chunk, x0, y0, Rect2i(lx0, ly0, lw, l_h), arch, lh, sub_id, lw >= 7 and l_h >= 6)
+			for py in range(ly0, ly0 + l_h):
+				for px in range(lx0, lx0 + lw):
+					chunk.set_tile(px, py, LAND_KIND.WALL)
 			stamped += 1
 	return stamped > 0
 

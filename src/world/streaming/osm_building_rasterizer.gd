@@ -336,11 +336,16 @@ static func rasterize_massed_building_local(
 			"roof_rects": roof_rects,
 			"entrance_tile": m_ent,
 			"portal_building": true,
-			"interior_size": Vector2i(clampi(bw_i, 6, 24), clampi(bh_i, 6, 28)),
+			"solid_exterior": true,
+			"interior_size": Vector2i(20, 28) if archetype == "supermarket_vn" else Vector2i(bw_i, bh_i),
 			"style_seed": h_seed,
 		},
 	})
 	HouseGen._furnish_building_interior(chunk, x0, y0, Rect2i(min_bx, min_by, bw_i, bh_i), archetype, h_seed, b_id, false)
+	for y in range(min_by, max_by + 1):
+		for x in range(min_bx, max_bx + 1):
+			if interior_mask[y * 64 + x] != 0:
+				chunk.set_tile(x, y, LAND_KIND.WALL)
 
 
 static func _rasterize_building(chunk: ChunkData, x0: int, y0: int, el: Dictionary, road_buffer: PackedByteArray) -> void:

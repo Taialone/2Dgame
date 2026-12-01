@@ -249,6 +249,9 @@ static func draw_world(map: Node2D) -> void:
 			iso_roof_ctx.get("visible_entries", []) as Array[Dictionary]
 		)
 		map.last_occluding_draw_count = int(iso_roof_ctx.get("occ_draws", 0)) + roof_occ
+		if map.has_meta("_occluded_pawns"):
+			for occ_cp_raw: Variant in (map.get_meta("_occluded_pawns") as Array):
+				VehicleRenderer.draw_iso_colonist_silhouette(map, occ_cp_raw as ColonistPawn)
 	_draw_discovered_poi_badges(map, vis_bounds)
 	_draw_adapted_building_badges(map, vis_bounds)
 	_draw_direct_vision_and_noise(map, cam_local, center_px, origin_e_m, origin_n_m)
@@ -536,7 +539,7 @@ static func draw_isometric_atlas(
 		for act_f: Dictionary in front_actors:
 			draw_iso_actor_entry(map, act_f)
 
-	if in_supermarket_interior and String(map.supermarket_interior.get("archetype", "")) == "supermarket_vn":
+	if in_supermarket_interior:
 		RoofRenderer.draw_supermarket_front_cutaway_walls(map, indoor_rect, cam_local, center_px, origin_e_m, origin_n_m, zoom, floor_id)
 
 	# Local occluder cutaway pass (only 5x5 tiles around visible pawns)

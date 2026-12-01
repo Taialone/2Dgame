@@ -468,6 +468,33 @@ static func draw_iso_colonist(map: Node2D, c_pawn: ColonistPawn) -> void:
 		map.draw_string(map.font, Vector2(p_screen.x - 14.0, head_y), "[BAG]", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color("d8a962"))
 
 
+static func draw_iso_colonist_silhouette(map: Node2D, c_pawn: ColonistPawn) -> void:
+	if c_pawn == null or c_pawn.downed or c_pawn.hp <= 0:
+		return
+	var p_screen: Vector2 = map._screen_pos(c_pawn.pos)
+	var ring_col := Color("f5d27a") if c_pawn.is_selected else Color("63e0e8")
+	ring_col.a = 0.65
+	map.draw_arc(p_screen, 9.5 * map.zoom_level, 0.0, TAU, 20, ring_col, 1.6)
+	var fdir: Vector2 = map.facing_dir if c_pawn == map.pawn else c_pawn.facing
+	if c_pawn.has_meta("facing_metric"):
+		fdir = FloatingOrigin.meters_to_iso(map._rotate_local(c_pawn.get_meta("facing_metric") as Vector2)).normalized()
+	elif int(map.camera_rotation) != 0 and fdir.length_squared() > 0.0001:
+		fdir = FloatingOrigin.meters_to_iso(map._rotate_local(FloatingOrigin.iso_to_meters(fdir))).normalized()
+	var walking_now: bool = (map.is_walking or not c_pawn.nav_path_tiles.is_empty()) if c_pawn == map.pawn else (not c_pawn.nav_path_tiles.is_empty() or c_pawn.state == ColonistPawn.State.MOVING)
+	var dir_name := "side"
+	if absf(fdir.x) < absf(fdir.y) * 0.82:
+		dir_name = "front" if fdir.y > 0.0 else "back"
+	var st_name := "walk_%d" % (int(floor(map.elapsed * 8.0)) % 2) if walking_now else "idle"
+	var pvar := absi(c_pawn.palette_variant) % 6
+	var vname := "player_v%d_%s_%s.png" % [pvar, dir_name, st_name]
+	var tex := map.player_textures.get(vname, map.player_textures.get("player_%s_%s.png" % [dir_name, st_name], null)) as Texture2D
+	if tex != null:
+		var flip := (dir_name == "side" and fdir.x < 0.0)
+		draw_flipped_actor_tex(map, tex, p_screen, flip, Color(0.18, 0.42, 0.52, 0.68))
+	else:
+		map.draw_circle(p_screen, 5.0 * map.zoom_level, Color(0.18, 0.42, 0.52, 0.68))
+
+
 static func collect_visible_vehicles(map: Node2D, vis_bounds: Rect2i) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	if not VEHICLES_ENABLED or map.vehicle_textures.is_empty() or map.sim == null or map.sim.streamer == null:
