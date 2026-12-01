@@ -211,9 +211,10 @@ static func draw_supermarket_isolated_interior(
 
 	var int_arch := String(map.supermarket_interior.get("archetype", "supermarket_vn")) if ("supermarket_interior" in map) else "supermarket_vn"
 	var int_seed := int(map.supermarket_interior.get("style_seed", 0)) if ("supermarket_interior" in map) else 0
-	var use_cool_floor := (int_arch == "supermarket_vn" or int_arch == "clinic_vn")
-	var fcol_a := Color("e4e9ee") if use_cool_floor else Color("d8d0c2")
-	var fcol_b := Color("d6dde4") if use_cool_floor else Color("cec5b5")
+	var is_sm_apoc := (int_arch == "supermarket_vn")
+	var use_cool_floor := (int_arch == "clinic_vn")
+	var fcol_a := Color("8a8d86") if is_sm_apoc else (Color("e4e9ee") if use_cool_floor else Color("d8d0c2"))
+	var fcol_b := Color("7d8179") if is_sm_apoc else (Color("d6dde4") if use_cool_floor else Color("cec5b5"))
 
 	# Draw clean interior floor tiles inside the isolated building room
 	for ty in range(y0, y1):
@@ -224,44 +225,55 @@ static func draw_supermarket_isolated_interior(
 				var p1: Vector2 = map._world_m_to_screen(Vector2(float(tx + 1) - origin_e_m, float(ty) - origin_n_m), cam_local, center_px)
 				var p2: Vector2 = map._world_m_to_screen(Vector2(float(tx + 1) - origin_e_m, float(ty + 1) - origin_n_m), cam_local, center_px)
 				var p3: Vector2 = map._world_m_to_screen(Vector2(float(tx) - origin_e_m, float(ty + 1) - origin_n_m), cam_local, center_px)
-				var fcol := fcol_a if ((tx + ty) & 1) == 0 else fcol_b
+				var is_damp := is_sm_apoc and (tx <= 2 or ty <= 2 or ty >= y1 - 3) and ((tx * 7 + ty * 13) % 7 == 0)
+				var fcol := Color("6c7068") if is_damp else (fcol_a if ((tx + ty) & 1) == 0 else fcol_b)
 				map.draw_colored_polygon(PackedVector2Array([p0, p1, p2, p3]), fcol)
 
-	# Draw perimeter walls & doors cached in ArrayMesh
-	var sig := [x0, y0, x1, y1, rot, origin_e_m, origin_n_m, map.chunk_cache_rev, int_arch, int_seed]
-	if ("_sm_interior_sig" in map) and sig != map._sm_interior_sig:
-		var wb := BuildingRenderer.new_batch()
+	if is_sm_apoc:
+		var back_walls: Array[Vector2i] = []
 		for ty in range(y0, y1):
 			for tx in range(x0, x1):
-				var t := streamer.get_tile_at(rid, tx, ty, floor_id)
-				if t == ChunkData.TileType.WALL:
-					var wmask := 0
-					if streamer.get_tile_at(rid, tx, ty - 1, floor_id) in [ChunkData.TileType.WALL, ChunkData.TileType.DOOR_CLOSED, ChunkData.TileType.DOOR_OPEN]:
-						wmask |= 1
-					if streamer.get_tile_at(rid, tx + 1, ty, floor_id) in [ChunkData.TileType.WALL, ChunkData.TileType.DOOR_CLOSED, ChunkData.TileType.DOOR_OPEN]:
-						wmask |= 2
-					if streamer.get_tile_at(rid, tx, ty + 1, floor_id) in [ChunkData.TileType.WALL, ChunkData.TileType.DOOR_CLOSED, ChunkData.TileType.DOOR_OPEN]:
-						wmask |= 4
-					if streamer.get_tile_at(rid, tx - 1, ty, floor_id) in [ChunkData.TileType.WALL, ChunkData.TileType.DOOR_CLOSED, ChunkData.TileType.DOOR_OPEN]:
-						wmask |= 8
-					BuildingRenderer.append_connected_wall_tile(wb, float(tx) - origin_e_m, float(ty) - origin_n_m, tx, ty, "", wmask, rot, 1.0, style_id, int_seed, int_arch)
-				elif t == ChunkData.TileType.DOOR_CLOSED or t == ChunkData.TileType.DOOR_OPEN:
-					var dmask := 0
-					if streamer.get_tile_at(rid, tx, ty - 1, floor_id) == ChunkData.TileType.WALL:
-						dmask |= 1
-					if streamer.get_tile_at(rid, tx + 1, ty, floor_id) == ChunkData.TileType.WALL:
-						dmask |= 2
-					if streamer.get_tile_at(rid, tx, ty + 1, floor_id) == ChunkData.TileType.WALL:
-						dmask |= 4
-					if streamer.get_tile_at(rid, tx - 1, ty, floor_id) == ChunkData.TileType.WALL:
-						dmask |= 8
-					BuildingRenderer.append_connected_door_tile(wb, float(tx) - origin_e_m, float(ty) - origin_n_m, t == ChunkData.TileType.DOOR_OPEN, "", dmask, rot, 1.0, style_id)
-		map._sm_interior_mesh = BuildingRenderer.build_array_mesh(wb.verts, wb.cols, wb.uvs)
-		map._sm_interior_sig = sig
+				if (tx == x0 or ty == y1 - 1) and streamer.get_tile_at(rid, tx, ty, floor_id) == ChunkData.TileType.WALL:
+					back_walls.append(Vector2i(tx, ty))
+		back_walls.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return (a.x - a.y) < (b.x - b.y))
+		for wt: Vector2i in back_walls:
+			_draw_sm_concrete_wall(map, wt.x, wt.y, cam_local, center_px, origin_e_m, origin_n_m, zoom, 38.0 * zoom, true)
+	else:
+		# Draw perimeter walls & doors cached in ArrayMesh
+		var sig := [x0, y0, x1, y1, rot, origin_e_m, origin_n_m, map.chunk_cache_rev, int_arch, int_seed]
+		if ("_sm_interior_sig" in map) and sig != map._sm_interior_sig:
+			var wb := BuildingRenderer.new_batch()
+			for ty in range(y0, y1):
+				for tx in range(x0, x1):
+					var t := streamer.get_tile_at(rid, tx, ty, floor_id)
+					if t == ChunkData.TileType.WALL:
+						var wmask := 0
+						if streamer.get_tile_at(rid, tx, ty - 1, floor_id) in [ChunkData.TileType.WALL, ChunkData.TileType.DOOR_CLOSED, ChunkData.TileType.DOOR_OPEN]:
+							wmask |= 1
+						if streamer.get_tile_at(rid, tx + 1, ty, floor_id) in [ChunkData.TileType.WALL, ChunkData.TileType.DOOR_CLOSED, ChunkData.TileType.DOOR_OPEN]:
+							wmask |= 2
+						if streamer.get_tile_at(rid, tx, ty + 1, floor_id) in [ChunkData.TileType.WALL, ChunkData.TileType.DOOR_CLOSED, ChunkData.TileType.DOOR_OPEN]:
+							wmask |= 4
+						if streamer.get_tile_at(rid, tx - 1, ty, floor_id) in [ChunkData.TileType.WALL, ChunkData.TileType.DOOR_CLOSED, ChunkData.TileType.DOOR_OPEN]:
+							wmask |= 8
+						BuildingRenderer.append_connected_wall_tile(wb, float(tx) - origin_e_m, float(ty) - origin_n_m, tx, ty, "", wmask, rot, 1.0, style_id, int_seed, int_arch)
+					elif t == ChunkData.TileType.DOOR_CLOSED or t == ChunkData.TileType.DOOR_OPEN:
+						var dmask := 0
+						if streamer.get_tile_at(rid, tx, ty - 1, floor_id) == ChunkData.TileType.WALL:
+							dmask |= 1
+						if streamer.get_tile_at(rid, tx + 1, ty, floor_id) == ChunkData.TileType.WALL:
+							dmask |= 2
+						if streamer.get_tile_at(rid, tx, ty + 1, floor_id) == ChunkData.TileType.WALL:
+							dmask |= 4
+						if streamer.get_tile_at(rid, tx - 1, ty, floor_id) == ChunkData.TileType.WALL:
+							dmask |= 8
+						BuildingRenderer.append_connected_door_tile(wb, float(tx) - origin_e_m, float(ty) - origin_n_m, t == ChunkData.TileType.DOOR_OPEN, "", dmask, rot, 1.0, style_id)
+			map._sm_interior_mesh = BuildingRenderer.build_array_mesh(wb.verts, wb.cols, wb.uvs)
+			map._sm_interior_sig = sig
 
-	if ("_sm_interior_mesh" in map) and map._sm_interior_mesh != null:
-		var xform := Transform2D(0.0, Vector2(zoom, zoom), 0.0, center_px - FloatingOrigin.meters_to_iso(map._rotate_local(cam_local)) * zoom)
-		RenderingServer.canvas_item_add_mesh(map.get_canvas_item(), map._sm_interior_mesh.get_rid(), xform, Color.WHITE, CountryStyle.get_atlas_rid("vn"))
+		if ("_sm_interior_mesh" in map) and map._sm_interior_mesh != null:
+			var xform := Transform2D(0.0, Vector2(zoom, zoom), 0.0, center_px - FloatingOrigin.meters_to_iso(map._rotate_local(cam_local)) * zoom)
+			RenderingServer.canvas_item_add_mesh(map.get_canvas_item(), map._sm_interior_mesh.get_rid(), xform, Color.WHITE, CountryStyle.get_atlas_rid("vn"))
 
 	# Draw interior furniture & crates mirrored into floor_id = 1
 	var int_ch: ChunkData = streamer.get_chunk(rid, 0, 0, floor_id)
@@ -292,6 +304,52 @@ static func draw_supermarket_isolated_interior(
 		var ex_pos: Vector2 = map._world_m_to_screen(Vector2(float(ex_t.x) + 0.5 - origin_e_m, float(ex_t.y) + 0.5 - origin_n_m), cam_local, center_px)
 		if map.font != null:
 			map.draw_string(map.font, ex_pos + Vector2(-16.0, -10.0), "[E] Exit", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("f5d26b"))
+
+
+static func draw_supermarket_front_cutaway_walls(map: Node2D, indoor_rect: Rect2, cam_local: Vector2, center_px: Vector2, origin_e_m: float, origin_n_m: float, zoom: float, floor_id: int) -> void:
+	var x0 := floori(indoor_rect.position.x)
+	var y0 := floori(indoor_rect.position.y)
+	var x1 := ceili(indoor_rect.end.x)
+	var y1 := ceili(indoor_rect.end.y)
+	var streamer: ChunkStreamer = map.sim.streamer
+	var rid: String = String(map.sim.region_id)
+	var front_walls: Array[Vector2i] = []
+	for ty in range(y0, y1):
+		for tx in range(x0, x1):
+			if (tx == x1 - 1 or ty == y0) and not (tx == x0 or ty == y1 - 1):
+				if streamer.get_tile_at(rid, tx, ty, floor_id) == ChunkData.TileType.WALL:
+					front_walls.append(Vector2i(tx, ty))
+	front_walls.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return (a.x - a.y) < (b.x - b.y))
+	for wt: Vector2i in front_walls:
+		_draw_sm_concrete_wall(map, wt.x, wt.y, cam_local, center_px, origin_e_m, origin_n_m, zoom, 15.0 * zoom, false)
+
+
+static func _draw_sm_concrete_wall(map: Node2D, tx: int, ty: int, cam_local: Vector2, center_px: Vector2, origin_e_m: float, origin_n_m: float, zoom: float, wall_h: float, show_moss: bool) -> void:
+	var p0: Vector2 = map._world_m_to_screen(Vector2(float(tx) - origin_e_m, float(ty) - origin_n_m), cam_local, center_px)
+	var p1: Vector2 = map._world_m_to_screen(Vector2(float(tx + 1) - origin_e_m, float(ty) - origin_n_m), cam_local, center_px)
+	var p2: Vector2 = map._world_m_to_screen(Vector2(float(tx + 1) - origin_e_m, float(ty + 1) - origin_n_m), cam_local, center_px)
+	var p3: Vector2 = map._world_m_to_screen(Vector2(float(tx) - origin_e_m, float(ty + 1) - origin_n_m), cam_local, center_px)
+	var up := Vector2(0.0, -wall_h)
+	var t0 := p0 + up
+	var t1 := p1 + up
+	var t2 := p2 + up
+	var t3 := p3 + up
+	var rust := ((tx * 11 + ty * 17) % 9 == 0)
+	map.draw_colored_polygon(PackedVector2Array([p0, p1, t1, t0]), Color("7a523e") if rust else Color("8a8d86"))
+	map.draw_colored_polygon(PackedVector2Array([p1, p2, t2, t1]), Color("5a4236") if rust else Color("6c7068"))
+	if show_moss and ((tx + ty) % 3 != 0):
+		var m_up := Vector2(0.0, -wall_h * 0.28)
+		map.draw_colored_polygon(PackedVector2Array([p0, p1, p1 + m_up, p0 + m_up]), Color("4e6346"))
+		map.draw_colored_polygon(PackedVector2Array([p1, p2, p2 + m_up, p1 + m_up]), Color("4e6346"))
+	map.draw_colored_polygon(PackedVector2Array([t0, t1, t2, t3]), Color("4d524c"))
+	var out_col := Color("23211e")
+	var lw := maxf(1.0, 1.1 * zoom)
+	map.draw_polyline(PackedVector2Array([t0, t1, t2, t3, t0]), out_col, lw)
+	map.draw_line(p0, t0, out_col, lw)
+	map.draw_line(p1, t1, out_col, lw)
+	map.draw_line(p2, t2, out_col, lw)
+	map.draw_line(p0, p1, out_col, lw)
+	map.draw_line(p1, p2, out_col, lw)
 
 
 static func draw_unified_roofs_detail(

@@ -173,6 +173,20 @@ static func draw_iso_actor_entry(map: Node2D, entry: Dictionary) -> void:
 	if kind == "colonist":
 		draw_iso_colonist(map, entry["pawn"] as ColonistPawn)
 		return
+	if kind == "sm_prop":
+		var ptex := entry.get("tex", null) as Texture2D
+		if ptex != null:
+			var pscr := entry["scr"] as Vector2
+			var z := float(map.zoom_level)
+			var pscale := float(entry.get("scale", 1.0))
+			var foot_drop := float(entry.get("foot_drop", 14.0))
+			var psz := Vector2(ptex.get_width(), ptex.get_height()) * (z * pscale)
+			var pdst := Rect2(Vector2(-psz.x * 0.5, -(psz.y - foot_drop * z)), psz)
+			var pflip := bool(entry.get("flip", false)) != ((int(map.camera_rotation) & 1) == 1)
+			map.draw_set_transform(pscr, 0.0, Vector2(-1.0 if pflip else 1.0, 1.0))
+			map.draw_texture_rect(ptex, pdst, false)
+			map.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		return
 	if kind == "vehicle":
 		var tex_id := String(entry.get("tex_id", ""))
 		var vtex := map.vehicle_textures.get(tex_id, null) as Texture2D

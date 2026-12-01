@@ -53,6 +53,53 @@ static func _ensure_supermarket_interior_chunk(map: Node2D, w: int, h: int, b_en
 	return ch
 
 
+static func _build_supermarket_props(ch: ChunkData, w: int, h: int, exit_y: int) -> Array[Dictionary]:
+	var props: Array[Dictionary] = []
+	var add_prop := func(px: int, py: int, sx: int, sy: int, prop_id: String, prop_scale: float = 1.0, flip: bool = false) -> void:
+		if px <= 0 or px + sx - 1 >= w - 1 or py <= 0 or py + sy - 1 >= h - 1:
+			return
+		for dy in sy:
+			for dx in sx:
+				if px + dx >= w - 2 and absi((py + dy) - exit_y) <= 1:
+					return
+		for dy in sy:
+			for dx in sx:
+				ch.set_tile(px + dx, py + dy, ChunkData.TileType.CRATE)
+		props.append({
+			"tile": Vector2i(px, py),
+			"center_m": Vector2(float(px) + float(sx) * 0.5, float(py) + float(sy) * 0.5),
+			"foot_drop": float(sx + sy) * 8.0,
+			"scale": prop_scale,
+			"prop_id": prop_id,
+			"flip": flip,
+		})
+
+	if w >= 14 and h >= 18:
+		for cy in [exit_y - 4, exit_y - 3, exit_y + 3, exit_y + 4]:
+			add_prop.call(w - 3, cy, 1, 1, "sm_cart", 1.0, false)
+		for cy in [exit_y - 6, exit_y + 6]:
+			add_prop.call(w - 5, cy, 2, 1, "sm_checkout", 1.0, false)
+
+	var shelf_x1 := 4
+	var shelf_x2 := 9
+	for sx in [shelf_x1, shelf_x2]:
+		add_prop.call(sx, exit_y - 8, 4, 1, "sm_shelf_food", 1.05, false)
+		add_prop.call(sx, exit_y - 4, 4, 1, "sm_shelf_food", 1.05, false)
+		add_prop.call(sx, exit_y + 4, 4, 1, "sm_shelf_supplies", 1.05, false)
+		add_prop.call(sx, exit_y + 8, 4, 1, "sm_shelf_supplies", 1.05, false)
+
+	for fx in [6, 11]:
+		if fx + 1 < w - 1:
+			add_prop.call(fx, 1, 2, 1, "sm_fridge", 1.0, true)
+			add_prop.call(fx, h - 2, 2, 1, "sm_fridge", 1.0, true)
+
+	for py in [4, 9, 18, 23]:
+		if py + 1 < h - 1:
+			add_prop.call(1, py, 2, 2, "sm_crate_pallet", 2.0, (py % 2) == 0)
+
+	return props
+
+
 static func _find_nearby_supermarket_entrance(map: Node2D, pawn_ref: ColonistPawn) -> Dictionary:
 	if pawn_ref == null or map.sim == null or map.sim.streamer == null:
 		return {}
@@ -119,8 +166,9 @@ static func try_toggle_supermarket_portal(map: Node2D, pawn_ref: ColonistPawn) -
 	var int_zoom: float = float(meta.get("interior_zoom", auto_zoom))
 	var arch := String(meta.get("archetype", "cottage_vn"))
 	var b_seed := int(meta.get("style_seed", absi(b_bounds.position.x * 73856093 ^ b_bounds.position.y * 19349663)))
-	_ensure_supermarket_interior_chunk(map, sz.x, sz.y, b_ent)
+	var int_ch := _ensure_supermarket_interior_chunk(map, sz.x, sz.y, b_ent)
 	var exit_y := floori(float(sz.y) * 0.5)
+	var sm_props: Array[Dictionary] = _build_supermarket_props(int_ch, sz.x, sz.y, exit_y) if arch == "supermarket_vn" else []
 	var exit_tile := Vector2i(sz.x - 2, exit_y)
 	var door_tile := Vector2i(sz.x - 1, exit_y)
 	var center_pos := WorldPosition.from_meters(map.sim.region_id, float(sz.x) * 0.5, float(sz.y) * 0.5, 1)
@@ -136,6 +184,7 @@ static func try_toggle_supermarket_portal(map: Node2D, pawn_ref: ColonistPawn) -
 		"door_tile": door_tile,
 		"return_pos": pawn_ref.pos.duplicate_pos(),
 		"floor_id": 1,
+		"props": sm_props,
 	}
 	pawn_ref.pos = WorldPosition.from_meters(map.sim.region_id, float(exit_tile.x) + 0.5, float(exit_tile.y) + 0.5, 1)
 	pawn_ref.clear_navigation()
