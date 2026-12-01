@@ -35,6 +35,10 @@ static func toggle_escort(colonist: ColonistPawn, leader: ColonistPawn, schedule
 		return false
 	colonist.is_escort = not colonist.is_escort
 	if colonist.is_escort:
+		colonist.is_drafted = false
+		colonist.attack_target = {}
+		colonist.set_meta("workplace_building_id", "")
+		colonist.set_meta("working_indoors", false)
 		if scheduler != null and colonist.current_job_id != "":
 			var jt: JobTicket = scheduler.get_ticket(colonist.current_job_id)
 			if jt != null:

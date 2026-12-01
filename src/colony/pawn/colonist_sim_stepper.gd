@@ -208,7 +208,7 @@ static func step_single_colonist(map: Node2D, c_pawn: ColonistPawn, dt: float) -
 				map.combat_tracers.append({"from": self_def["from"], "to": self_def["to"], "ttl": 0.16, "melee": bool(self_def.get("melee", true))})
 				if bool(self_def.get("defeated", false)):
 					Leadership.add_renown(map.colonists, 2 if c_pawn.is_leader else 1)
-			elif not c_pawn.is_escort:
+			elif not c_pawn.is_escort and not bool(c_pawn.get_meta("working_indoors", false)):
 				var work_dt := Leadership.get_work_dt(c_pawn, dt)
 				var job_res: Dictionary = ColonyJobRunner.step_pawn_autonomous_job(
 					c_pawn, map.sim, map.zones, map.blueprints, map.scheduler, map.room_detector, map.physics_root, map.chunk_bodies, work_dt,

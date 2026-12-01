@@ -19,6 +19,8 @@ const SettlementMgrScript = preload("res://src/colony/director/settlement_manage
 const WorkplaceMgrScript = preload("res://src/colony/building/workplace_manager.gd")
 const SettlementDialogScript = preload("res://src/colony/ui/settlement_dialog.gd")
 const AbstractColony = preload("res://src/colony/jobs/abstract_colony_sim.gd")
+const StartMenuScript = preload("res://scripts/ui/start_menu_overlay.gd")
+const GameI18n = preload("res://src/colony/ui/game_i18n.gd")
 const ColonyMinimap = preload("res://src/colony/ui/colony_minimap.gd")
 const SpawnFinder = preload("res://src/world/streaming/world_spawn_finder.gd")
 const ColonistStepper = preload("res://src/colony/pawn/colonist_sim_stepper.gd")
@@ -79,6 +81,7 @@ var factions_mgr := FactionExpeditionManager.new()
 var settlement_mgr := SettlementMgrScript.new()
 var workplace_mgr := WorkplaceMgrScript.new()
 var settlement_dialog := SettlementDialogScript.new()
+var start_menu := StartMenuScript.new()
 var escort_stance: int = 0
 var scheduler := ColonyJobScheduler.new()
 var room_detector := EnclosedRoomDetector.new()
@@ -194,12 +197,24 @@ func _ready() -> void:
 	physics_root.name = "ChunkPhysicsBodies"
 	add_child(physics_root)
 
+	GameI18n.load_settings()
 	InputController.setup_colony_ui(self)
 	settlement_dialog.setup(self)
+	start_menu.setup(self)
 	_load_world_mode(true)
 	if get_tree().current_scene == self:
 		InputController.enter_field_mode(self)
-		InputController.open_leader_dialog(self)
+		start_menu.open_start_menu()
+
+
+func is_modal_ui_open() -> bool:
+	if leader_dialog.visible:
+		return true
+	if settlement_dialog != null and settlement_dialog.dialog != null and settlement_dialog.dialog.visible:
+		return true
+	if start_menu != null and start_menu.is_open():
+		return true
+	return false
 
 func _notification(what: int) -> void:
 	match what:
@@ -541,7 +556,7 @@ func _process(delta: float) -> void:
 				terrain_cache_key.clear()
 				queue_redraw()
 	_step_smooth_zoom(delta)
-	if window_focused and not admin_dialog.visible and not work_menu.visible and not leader_dialog.visible:
+	if window_focused and not admin_dialog.visible and not work_menu.visible and not is_modal_ui_open():
 		var dir := Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
 		dir += Vector2(int(Input.is_physical_key_pressed(KEY_D)) - int(Input.is_physical_key_pressed(KEY_A)),
 				int(Input.is_physical_key_pressed(KEY_S)) - int(Input.is_physical_key_pressed(KEY_W)))

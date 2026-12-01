@@ -5,6 +5,7 @@ extends RefCounted
 ## - Commander Overlay ([B]/[Tab]): 4 high-level buttons (Build / Claim / Demolish / People) + Advanced RTS toggle.
 
 const RoleDirector = preload("res://src/colony/jobs/colony_role_director.gd")
+const GameI18n = preload("res://src/colony/ui/game_i18n.gd")
 
 const PROFESSIONS: Array[String] = ["engineer", "gatherer", "botanist_cook", "medic", "soldier"]
 const PROF_LABELS: Dictionary = {
@@ -35,7 +36,7 @@ static func draw_field_or_commander_bar(
 
 	if not hud.commander_overlay_open:
 		var stance_idx := int(canvas.escort_stance) if ("escort_stance" in canvas) else 0
-		var stance_lbls: Array[String] = ["Follow", "Hold", "Engage"]
+		var stance_lbls: Array[String] = [GameI18n.t("stance_follow"), GameI18n.t("stance_hold"), GameI18n.t("stance_engage")]
 		var esc_count := 0
 		for cp: ColonistPawn in colonists:
 			if cp != null and cp.is_escort and not cp.downed:
@@ -44,35 +45,42 @@ static func draw_field_or_commander_bar(
 		var cmd_rect := Rect2(x, bar_y, 152.0, btn_h)
 		canvas.draw_rect(cmd_rect, Color(0.12, 0.22, 0.24, 0.94))
 		canvas.draw_rect(cmd_rect, Color("f5d27a"), false, 1.4)
-		canvas.draw_string(font, cmd_rect.position + Vector2(10, 19), "Commander [B]", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("f5d27a"))
+		canvas.draw_string(font, cmd_rect.position + Vector2(10, 19), GameI18n.t("hud_commander"), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("f5d27a"))
 		hud._button_rects.append({"rect": cmd_rect, "kind": "commander_overlay_toggle"})
 		x += 152.0 + gap
 
-		var esc_rect := Rect2(x, bar_y, 178.0, btn_h)
+		var esc_rect := Rect2(x, bar_y, 186.0, btn_h)
 		canvas.draw_rect(esc_rect, Color(0.08, 0.14, 0.16, 0.92))
 		canvas.draw_rect(esc_rect, Color("63e0e8"), false, 1.2)
-		canvas.draw_string(font, esc_rect.position + Vector2(10, 19), "Escort [Q]: %s (%d)" % [stance_lbls[clampi(stance_idx, 0, 2)], esc_count], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("63e0e8"))
+		canvas.draw_string(font, esc_rect.position + Vector2(10, 19), "%s: %s (%d)" % [GameI18n.t("hud_escort"), stance_lbls[clampi(stance_idx, 0, 2)], esc_count], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("63e0e8"))
 		hud._button_rects.append({"rect": esc_rect, "kind": "cycle_escort_stance"})
-		x += 178.0 + gap
+		x += 186.0 + gap
 
-		var fac_rect := Rect2(x, bar_y, 102.0, btn_h)
+		var fac_rect := Rect2(x, bar_y, 108.0, btn_h)
 		canvas.draw_rect(fac_rect, Color(0.16, 0.22, 0.28, 0.95) if hud.show_factions_tab else Color(0.06, 0.09, 0.10, 0.92))
 		canvas.draw_rect(fac_rect, Color("f5d27a") if hud.show_factions_tab else Color(0.55, 0.65, 0.62, 0.55), false, 1.2)
-		canvas.draw_string(font, fac_rect.position + Vector2(10, 19), "Enclaves", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("f4f1de"))
+		canvas.draw_string(font, fac_rect.position + Vector2(10, 19), GameI18n.t("hud_enclaves"), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("f4f1de"))
 		hud._button_rects.append({"rect": fac_rect, "kind": "factions_toggle"})
-		x += 102.0 + gap
+		x += 108.0 + gap
+
+		var set_rect := Rect2(x, bar_y, 88.0, btn_h)
+		canvas.draw_rect(set_rect, Color(0.08, 0.12, 0.14, 0.92))
+		canvas.draw_rect(set_rect, Color("97aaa4"), false, 1.2)
+		canvas.draw_string(font, set_rect.position + Vector2(10, 19), GameI18n.t("hud_settings"), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("e0dfca"))
+		hud._button_rects.append({"rect": set_rect, "kind": "open_settings"})
+		x += 88.0 + gap
 
 		var save_rect := Rect2(x, bar_y, 58.0, btn_h)
 		canvas.draw_rect(save_rect, Color(0.06, 0.12, 0.10, 0.92))
 		canvas.draw_rect(save_rect, Color("8bd48b"), false, 1.2)
-		canvas.draw_string(font, save_rect.position + Vector2(10, 19), "Save", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("8bd48b"))
+		canvas.draw_string(font, save_rect.position + Vector2(10, 19), GameI18n.t("hud_save"), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("8bd48b"))
 		hud._button_rects.append({"rect": save_rect, "kind": "save_game"})
 		x += 58.0 + gap
 
 		var load_rect := Rect2(x, bar_y, 58.0, btn_h)
 		canvas.draw_rect(load_rect, Color(0.06, 0.10, 0.14, 0.92))
 		canvas.draw_rect(load_rect, Color("63e0e8"), false, 1.2)
-		canvas.draw_string(font, load_rect.position + Vector2(10, 19), "Load", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("63e0e8"))
+		canvas.draw_string(font, load_rect.position + Vector2(10, 19), GameI18n.t("hud_load"), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("63e0e8"))
 		hud._button_rects.append({"rect": load_rect, "kind": "load_game"})
 		return true
 
@@ -80,7 +88,7 @@ static func draw_field_or_commander_bar(
 	var back_rect := Rect2(x, bar_y, 134.0, btn_h)
 	canvas.draw_rect(back_rect, Color(0.28, 0.22, 0.06, 0.95) if not commander_active else Color(0.08, 0.12, 0.14, 0.92))
 	canvas.draw_rect(back_rect, Color("ffd34d"), false, 1.4)
-	canvas.draw_string(font, back_rect.position + Vector2(10, 19), "Field Mode [B]", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("ffd34d"))
+	canvas.draw_string(font, back_rect.position + Vector2(10, 19), GameI18n.t("hud_field_mode"), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("ffd34d"))
 	hud._button_rects.append({"rect": back_rect, "kind": "commander_overlay_toggle"})
 	x += 134.0 + gap
 
@@ -88,7 +96,7 @@ static func draw_field_or_commander_bar(
 	var b_rect := Rect2(x, bar_y, 94.0, btn_h)
 	canvas.draw_rect(b_rect, Color(0.14, 0.24, 0.26, 0.95) if build_open else Color(0.05, 0.08, 0.09, 0.92))
 	canvas.draw_rect(b_rect, Color("f5d27a") if build_open else Color(0.55, 0.65, 0.62, 0.55), false, 1.2)
-	canvas.draw_string(font, b_rect.position + Vector2(12, 19), "Build", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("f4f1de"))
+	canvas.draw_string(font, b_rect.position + Vector2(12, 19), GameI18n.t("hud_build"), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("f4f1de"))
 	hud._button_rects.append({"rect": b_rect, "kind": "category", "id": ColonyHud.ArchitectCategory.STRUCTURE})
 	x += 94.0 + gap
 
@@ -96,7 +104,7 @@ static func draw_field_or_commander_bar(
 	var furn_open: bool = hud.active_category == ColonyHud.ArchitectCategory.FURNITURE
 	canvas.draw_rect(furn_rect, Color(0.14, 0.24, 0.26, 0.95) if furn_open else Color(0.05, 0.08, 0.09, 0.92))
 	canvas.draw_rect(furn_rect, Color("f5d27a") if furn_open else Color(0.55, 0.65, 0.62, 0.55), false, 1.2)
-	canvas.draw_string(font, furn_rect.position + Vector2(10, 19), "Furniture", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("f4f1de"))
+	canvas.draw_string(font, furn_rect.position + Vector2(10, 19), GameI18n.t("hud_furniture"), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("f4f1de"))
 	hud._button_rects.append({"rect": furn_rect, "kind": "category", "id": ColonyHud.ArchitectCategory.FURNITURE})
 	x += 98.0 + gap
 
@@ -104,7 +112,7 @@ static func draw_field_or_commander_bar(
 	var claim_on: bool = hud.selected_tool_id == "adapt_building"
 	canvas.draw_rect(claim_rect, Color(0.14, 0.26, 0.20, 0.95) if claim_on else Color(0.05, 0.08, 0.09, 0.92))
 	canvas.draw_rect(claim_rect, Color("63e084") if claim_on else Color(0.55, 0.65, 0.62, 0.55), false, 1.2)
-	canvas.draw_string(font, claim_rect.position + Vector2(10, 19), "Claim / Adapt", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("f4f1de"))
+	canvas.draw_string(font, claim_rect.position + Vector2(10, 19), GameI18n.t("hud_claim"), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("f4f1de"))
 	hud._button_rects.append({"rect": claim_rect, "kind": "tool", "id": "adapt_building"})
 	x += 118.0 + gap
 
@@ -112,22 +120,15 @@ static func draw_field_or_commander_bar(
 	var dem_on: bool = hud.selected_tool_id == "demolish_building"
 	canvas.draw_rect(dem_rect, Color(0.28, 0.14, 0.10, 0.95) if dem_on else Color(0.05, 0.08, 0.09, 0.92))
 	canvas.draw_rect(dem_rect, Color("e6a952") if dem_on else Color(0.55, 0.65, 0.62, 0.55), false, 1.2)
-	canvas.draw_string(font, dem_rect.position + Vector2(10, 19), "Demolish Bld", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("f4f1de"))
+	canvas.draw_string(font, dem_rect.position + Vector2(10, 19), GameI18n.t("hud_demolish"), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("f4f1de"))
 	hud._button_rects.append({"rect": dem_rect, "kind": "tool", "id": "demolish_building"})
 	x += 118.0 + gap
 
 	var ppl_rect := Rect2(x, bar_y, 92.0, btn_h)
 	canvas.draw_rect(ppl_rect, Color(0.16, 0.22, 0.28, 0.95) if hud.show_people_tab else Color(0.05, 0.08, 0.09, 0.92))
 	canvas.draw_rect(ppl_rect, Color("63e0e8") if hud.show_people_tab else Color(0.55, 0.65, 0.62, 0.55), false, 1.2)
-	canvas.draw_string(font, ppl_rect.position + Vector2(12, 19), "People", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("f4f1de"))
+	canvas.draw_string(font, ppl_rect.position + Vector2(12, 19), GameI18n.t("hud_people"), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("f4f1de"))
 	hud._button_rects.append({"rect": ppl_rect, "kind": "people_tab_toggle"})
-	x += 92.0 + gap
-
-	var adv_rect := Rect2(x, bar_y, 118.0, btn_h)
-	canvas.draw_rect(adv_rect, Color(0.08, 0.10, 0.12, 0.92))
-	canvas.draw_rect(adv_rect, Color("97aaa4"), false, 1.0)
-	canvas.draw_string(font, adv_rect.position + Vector2(10, 19), "Advanced RTS", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("c7dec5"))
-	hud._button_rects.append({"rect": adv_rect, "kind": "advanced_rts_toggle"})
 
 	if hud.active_category != ColonyHud.ArchitectCategory.NONE and ColonyHud.TOOLS_BY_CATEGORY.has(hud.active_category):
 		var tools: Array = ColonyHud.TOOLS_BY_CATEGORY[hud.active_category]

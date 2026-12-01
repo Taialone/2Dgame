@@ -53,6 +53,10 @@ func assign_worker(eid: String, pawn: ColonistPawn, building_role: String = "") 
 		return {"ok": false, "msg": "Workplace full (%d/%d)" % [arr.size(), MAX_WORKERS_PER_BUILDING]}
 	arr.append(pawn.pawn_id)
 	building_workers[eid] = arr
+	pawn.is_escort = false
+	pawn.is_drafted = false
+	pawn.attack_target = {}
+	pawn.clear_navigation()
 	pawn.set_meta("workplace_building_id", eid)
 	pawn.set_meta("workplace_role", building_role)
 	return {"ok": true, "slots": arr.size(), "msg": "%s assigned to %s (%d/%d)" % [pawn.display_name, building_role.capitalize(), arr.size(), MAX_WORKERS_PER_BUILDING]}
@@ -106,7 +110,7 @@ func step_workplaces(map: Node2D, dt: float) -> void:
 
 	for raw_p in map.colonists:
 		var c := raw_p as ColonistPawn
-		if c == null or c.is_leader or c.is_escort or c.is_drafted or c.downed or c.on_expedition:
+		if c == null or c.is_leader or c.is_escort or c.is_drafted or c.player_controlled or c.downed or c.on_expedition:
 			continue
 		var eid := get_assigned_building_id(c)
 		if eid == "":

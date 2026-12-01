@@ -32,6 +32,8 @@ static func zombie_under_cursor(map: Node2D, point: Vector2, tile: Vector2i) -> 
 
 
 static func handle_mouse_input(map: Node2D, event: InputEvent) -> void:
+	if map.has_method("is_modal_ui_open") and map.is_modal_ui_open():
+		return
 	map.queue_redraw()
 	if event is InputEventMouse:
 		map.mouse_in_window = true
@@ -71,10 +73,6 @@ static func handle_mouse_input(map: Node2D, event: InputEvent) -> void:
 								ColonyInputController.toggle_commander_overlay(map)
 							elif hud_res.has("cycle_escort_stance"):
 								LeaderSquad.cycle_escort_stance(map)
-							elif hud_res.has("advanced_rts_toggle"):
-								if map.commander_mode:
-									ColonyInputController.toggle_commander_mode(map)
-								map.last_event_msg = "Advanced RTS HUD enabled · Press [L] for Direct Control"
 							elif hud_res.has("people_cycle_role"):
 								var r_idx := int(hud_res["people_cycle_role"])
 								if r_idx >= 0 and r_idx < map.colonists.size():
@@ -91,6 +89,9 @@ static func handle_mouse_input(map: Node2D, event: InputEvent) -> void:
 									var ldr := Leadership.find_leader(map.colonists)
 									var on_esc := LeaderSquad.toggle_escort(ep, ldr, map.scheduler)
 									map.last_event_msg = "%s: %s" % [ep.display_name, "Following Leader" if on_esc else "Returned to base duty"]
+							elif hud_res.has("open_settings"):
+								if "start_menu" in map and map.start_menu != null:
+									map.start_menu.open_settings(-1)
 							elif hud_res.has("people_assign_workplace"):
 								var w_idx := int(hud_res["people_assign_workplace"])
 								if w_idx >= 0 and w_idx < map.colonists.size() and "workplace_mgr" in map and map.workplace_mgr != null:
@@ -253,6 +254,8 @@ static func handle_mouse_input(map: Node2D, event: InputEvent) -> void:
 						map.colony_hud.selected_tool_id = ""
 						map.selecting = false
 						map.last_event_msg = "Build tool closed · Select colonists and right-click to order"
+						return
+					if map.commander_mode:
 						return
 					if map.colony_hud.show_work_tab:
 						var rev_res: Dictionary = map.colony_hud.handle_click(event.position, map.colonists, map.scheduler, true)

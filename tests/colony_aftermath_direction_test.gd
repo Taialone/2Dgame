@@ -9,6 +9,7 @@ const SettlementMgrScript := preload("res://src/colony/director/settlement_manag
 const WorkplaceMgrScript := preload("res://src/colony/building/workplace_manager.gd")
 const AbstractColony := preload("res://src/colony/jobs/abstract_colony_sim.gd")
 const Controls := preload("res://src/colony/ui/colony_input_controller.gd")
+const GameI18n := preload("res://src/colony/ui/game_i18n.gd")
 
 
 func _fail(msg: String) -> void:
@@ -225,6 +226,41 @@ func _init() -> void:
 	var abs_actions := AbstractColony.step_abstracted_colony(scene, 5.1)
 	_assert(abs_actions >= 1, "Abstracted colony tick should generate resources for offscreen gatherer")
 	scene.pawn.pos.floor_id = 0
+
+	# 12. GameI18n (EN/VI), StartMenuOverlay, and Control Conflict Guards
+	GameI18n.set_language("vi", false)
+	_assert(GameI18n.t("hud_commander") == "Chỉ Huy [B]", "VI localization should translate hud_commander")
+	GameI18n.set_language("en", false)
+	_assert(GameI18n.t("btn_new_game") == "New Game", "EN localization should translate btn_new_game")
+
+	scene.start_menu.open_start_menu()
+	_assert(scene.is_modal_ui_open(), "StartMenuOverlay open_start_menu sets is_modal_ui_open() = true")
+	scene.start_menu.open_settings(0)
+	_assert(scene.is_modal_ui_open(), "Settings overlay keeps is_modal_ui_open() = true")
+	scene.start_menu.close()
+	_assert(not scene.is_modal_ui_open(), "Closing StartMenuOverlay clears is_modal_ui_open()")
+
+	# Control conflict guards: escort vs drafted/workplace, sleeping wake, right-click in commander_mode
+	med.is_drafted = true
+	LeaderSquad.toggle_escort(med, scene.pawn, scene.scheduler)
+	_assert(med.is_escort and not med.is_drafted and String(med.get_meta("workplace_building_id", "")) == "", "toggle_escort clears drafted and workplace assignment")
+	wm.assign_worker(wp_b_eid, med, "clinic")
+	_assert(not med.is_escort, "Workplace assign_worker clears is_escort")
+
+	med.state = ColonistPawn.State.SLEEPING
+	med.player_controlled = true
+	ColonyNeeds.step_pawn_needs(med, 0.1, sim, scene.zones, scene.room_detector, scene.scheduler, false, scene.colonists, 12.0)
+	_assert(med.state != ColonistPawn.State.SLEEPING, "Direct player_controlled wakes sleeping pawn")
+	med.player_controlled = false
+
+	Controls.enter_field_mode(scene)
+	scene.pawn.set_drafted(false)
+	var rmb := InputEventMouseButton.new()
+	rmb.button_index = MOUSE_BUTTON_RIGHT
+	rmb.pressed = true
+	rmb.position = scene._screen_pos(scene.pawn.pos)
+	Controls.handle_mouse_input(scene, rmb)
+	_assert(not scene.pawn.is_drafted, "Right-click in Field Mode must not draft direct-controlled pawn")
 
 	print("AFTERMATH DIRECTION TEST PASSED")
 	quit(0)

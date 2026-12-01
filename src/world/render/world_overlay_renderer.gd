@@ -211,28 +211,6 @@ static func draw_direct_vision_and_noise(
 	origin_e_m: float,
 	origin_n_m: float
 ) -> void:
-	if map.commander_mode and map.has_method("get_direct_controlled_pawn"):
-		var dp: ColonistPawn = map.get_direct_controlled_pawn()
-		if dp != null and not dp.downed:
-			var f_m := dp.get_meta("facing_metric", Vector2(1.0, 0.0)) as Vector2
-			if f_m.length_squared() <= 0.0001:
-				f_m = Vector2(1.0, 0.0)
-			var base_ang := f_m.angle()
-			var origin_m := Vector2(float(dp.pos.east_mm) * 0.001 - origin_e_m, float(dp.pos.north_mm) * 0.001 - origin_n_m)
-			var p_origin: Vector2 = map._world_m_to_screen(origin_m, cam_local, center_px)
-			var cone_batch := BuildingRenderer.new_batch()
-			var cone_col := Color(0.95, 0.90, 0.55, 0.12)
-			var segs := 8
-			var half_fov := deg_to_rad(35.0)
-			var reach_m := 10.0
-			var prev_pt: Vector2 = map._world_m_to_screen(origin_m + Vector2.from_angle(base_ang - half_fov) * reach_m, cam_local, center_px)
-			for si in range(1, segs + 1):
-				var ang := base_ang - half_fov + (2.0 * half_fov) * (float(si) / float(segs))
-				var nxt_pt: Vector2 = map._world_m_to_screen(origin_m + Vector2.from_angle(ang) * reach_m, cam_local, center_px)
-				BuildingRenderer._push_tri(cone_batch, p_origin, prev_pt, nxt_pt, cone_col)
-				prev_pt = nxt_pt
-			BuildingRenderer.flush_batch(map, false, cone_batch)
-
 	if "noise_ripples" in map:
 		for rip: Dictionary in map.noise_ripples:
 			var rpos := rip.get("pos") as WorldPosition

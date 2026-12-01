@@ -150,7 +150,10 @@ static func _select_architect_tool(map: Node2D, category: int, tool_id: String, 
 static func handle_key_input(map: Node2D, event: InputEvent) -> void:
 	if not (event is InputEventKey and event.pressed and not event.echo):
 		return
-	if map.leader_dialog.visible:
+	if map.has_method("is_modal_ui_open") and map.is_modal_ui_open():
+		if event.physical_keycode == KEY_ESCAPE and "start_menu" in map and map.start_menu != null and map.start_menu.is_open():
+			if map.start_menu._mode != map.start_menu.Mode.START:
+				map.start_menu.close()
 		return
 	match event.physical_keycode:
 		KEY_Q:
@@ -357,10 +360,15 @@ static func handle_key_input(map: Node2D, event: InputEvent) -> void:
 		KEY_J:
 			_select_architect_tool(map, ColonyHud.ArchitectCategory.ZONES, "zone_home", "Home Zone [J]: Drag left mouse to paint Home area · Right-Click / Esc: Cancel")
 		KEY_ESCAPE:
-			map.placement = ""
-			map.colony_hud.selected_tool_id = ""
-			map.selecting = false
-			map.tactical_cursor_order = ""
+			if map.placement != "" or map.selecting or map.tactical_cursor_order != "":
+				map.placement = ""
+				map.colony_hud.selected_tool_id = ""
+				map.selecting = false
+				map.tactical_cursor_order = ""
+			elif map.colony_hud.field_mode and map.colony_hud.commander_overlay_open:
+				toggle_commander_overlay(map)
+			elif map.colony_hud.field_mode and map.get_tree().current_scene == map and "start_menu" in map and map.start_menu != null:
+				map.start_menu.open_pause_menu()
 		KEY_T:
 			open_teleport_dialog(map)
 	map.queue_redraw()

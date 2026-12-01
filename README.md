@@ -1,6 +1,6 @@
 # Open World Survival — Global Aftermath & Colony Management (Godot 4.7.2)
 
-Game sinh tồn & quản lý căn cứ hậu tận thế theo hướng **Surviving the Aftermath + 1 Nhân vật chính** (Global English base) trên bản đồ Toàn Cầu tỷ lệ 1:1 (Natural Earth + On-Demand OpenStreetMap Overpass API + kiến trúc bản địa theo quốc gia), với **Field Mode mặc định (`F5`)**, **Commander Overlay (`[B]`/`[Tab]`)**, **Auto-Director theo Nghề (`1.4x`/`0.75x`)**, **Nhà 2 lớp kèm Workplace (`0/2`)** và **4 Khu người sống sót vật lý thật trên bản đồ**.
+Game sinh tồn & quản lý căn cứ hậu tận thế theo hướng **Surviving the Aftermath + 1 Nhân vật chính** (Global English base, hỗ trợ **Cài đặt Ngôn ngữ `English / Tiếng Việt`**) trên bản đồ Toàn Cầu tỷ lệ 1:1 (Natural Earth + On-Demand OpenStreetMap Overpass API + kiến trúc bản địa theo quốc gia), với **Start/Pause Menu (`Esc`)**, **Field Mode mặc định (`F5`)**, **Commander Overlay (`[B]`/`[Tab]`)**, **Auto-Director theo Nghề (`1.4x`/`0.75x`)**, **Nhà 2 lớp kèm Workplace (`0/2`)** và **4 Khu người sống sót vật lý thật trên bản đồ**.
 
 ---
 

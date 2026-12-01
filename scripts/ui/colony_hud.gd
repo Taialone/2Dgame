@@ -596,17 +596,14 @@ func handle_click(
 			if bkind == "people_tab_toggle":
 				show_people_tab = not show_people_tab
 				return {"handled": true, "tool": selected_tool_id, "people_tab_toggled": true}
-			if bkind == "advanced_rts_toggle":
-				field_mode = false
-				commander_overlay_open = false
-				show_people_tab = false
-				return {"handled": true, "tool": selected_tool_id, "advanced_rts_toggle": true}
 			if bkind == "people_cycle_role":
 				return {"handled": true, "tool": selected_tool_id, "people_cycle_role": int(b.get("pawn_idx", -1))}
 			if bkind == "people_toggle_escort":
 				return {"handled": true, "tool": selected_tool_id, "people_toggle_escort": int(b.get("pawn_idx", -1))}
 			if bkind == "people_assign_workplace":
 				return {"handled": true, "tool": selected_tool_id, "people_assign_workplace": int(b.get("pawn_idx", -1))}
+			if bkind == "open_settings":
+				return {"handled": true, "tool": selected_tool_id, "open_settings": true}
 			if bkind == "draft_toggle":
 				return {"handled": true, "tool": selected_tool_id, "draft_toggle": true}
 			if bkind == "commander_toggle":

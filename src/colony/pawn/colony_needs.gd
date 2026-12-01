@@ -63,7 +63,7 @@ static func step_pawn_needs(
 
 	# Active sleeping recovery
 	if pawn.state == ColonistPawn.State.SLEEPING:
-		if pawn.is_drafted:
+		if pawn.is_drafted or pawn.player_controlled:
 			pawn.active_need_goal = ""
 			pawn.state = ColonistPawn.State.IDLE
 			return {"override_work": false, "event_msg": ""}
