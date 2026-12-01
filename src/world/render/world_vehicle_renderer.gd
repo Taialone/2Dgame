@@ -8,6 +8,90 @@ const ACTOR_SCALE := 0.64
 const CAR_SCALE := 1.48
 const MOTO_SCALE := 1.48
 const GRAVE_SCALE := 0.72
+const BOSS_ZOMBIE_FRAMES := {
+	"south": [
+		preload("res://assets/pixel/actors/zombie_boss_2x/south/frame_000.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/south/frame_001.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/south/frame_002.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/south/frame_003.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/south/frame_004.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/south/frame_005.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/south/frame_006.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/south/frame_007.png"),
+	],
+	"east": [
+		preload("res://assets/pixel/actors/zombie_boss_2x/east/frame_000.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/east/frame_001.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/east/frame_002.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/east/frame_003.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/east/frame_004.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/east/frame_005.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/east/frame_006.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/east/frame_007.png"),
+	],
+	"north": [
+		preload("res://assets/pixel/actors/zombie_boss_2x/north/frame_000.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/north/frame_001.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/north/frame_002.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/north/frame_003.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/north/frame_004.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/north/frame_005.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/north/frame_006.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/north/frame_007.png"),
+	],
+	"west": [
+		preload("res://assets/pixel/actors/zombie_boss_2x/west/frame_000.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/west/frame_001.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/west/frame_002.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/west/frame_003.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/west/frame_004.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/west/frame_005.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/west/frame_006.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/west/frame_007.png"),
+	],
+}
+const BOSS_ZOMBIE_ATTACK_FRAMES := {
+	"south": [
+		preload("res://assets/pixel/actors/zombie_boss_2x/attack/south/frame_000.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/attack/south/frame_001.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/attack/south/frame_002.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/attack/south/frame_003.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/attack/south/frame_004.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/attack/south/frame_005.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/attack/south/frame_006.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/attack/south/frame_007.png"),
+	],
+	"east": [
+		preload("res://assets/pixel/actors/zombie_boss_2x/attack/east/frame_000.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/attack/east/frame_001.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/attack/east/frame_002.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/attack/east/frame_003.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/attack/east/frame_004.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/attack/east/frame_005.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/attack/east/frame_006.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/attack/east/frame_007.png"),
+	],
+	"north": [
+		preload("res://assets/pixel/actors/zombie_boss_2x/attack/north/frame_000.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/attack/north/frame_001.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/attack/north/frame_002.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/attack/north/frame_003.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/attack/north/frame_004.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/attack/north/frame_005.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/attack/north/frame_006.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/attack/north/frame_007.png"),
+	],
+	"west": [
+		preload("res://assets/pixel/actors/zombie_boss_2x/attack/west/frame_000.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/attack/west/frame_001.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/attack/west/frame_002.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/attack/west/frame_003.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/attack/west/frame_004.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/attack/west/frame_005.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/attack/west/frame_006.png"),
+		preload("res://assets/pixel/actors/zombie_boss_2x/attack/west/frame_007.png"),
+	],
+}
 
 
 static func _vehicle_draw_scale(tex: Texture2D, tex_id: String, zoom_level: float) -> float:
@@ -173,6 +257,20 @@ static func draw_iso_actor_entry(map: Node2D, entry: Dictionary) -> void:
 	if kind == "colonist":
 		draw_iso_colonist(map, entry["pawn"] as ColonistPawn)
 		return
+	if kind == "sm_prop":
+		var ptex := entry.get("tex", null) as Texture2D
+		if ptex != null:
+			var pscr := entry["scr"] as Vector2
+			var z := float(map.zoom_level)
+			var pscale := float(entry.get("scale", 1.0))
+			var foot_drop := float(entry.get("foot_drop", 14.0))
+			var psz := Vector2(ptex.get_width(), ptex.get_height()) * (z * pscale)
+			var pdst := Rect2(Vector2(-psz.x * 0.5, -(psz.y - foot_drop * z)), psz)
+			var pflip := bool(entry.get("flip", false)) != ((int(map.camera_rotation) & 1) == 1)
+			map.draw_set_transform(pscr, 0.0, Vector2(-1.0 if pflip else 1.0, 1.0))
+			map.draw_texture_rect(ptex, pdst, false)
+			map.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		return
 	if kind == "vehicle":
 		var tex_id := String(entry.get("tex_id", ""))
 		var vtex := map.vehicle_textures.get(tex_id, null) as Texture2D
@@ -203,6 +301,41 @@ static func draw_iso_actor_entry(map: Node2D, entry: Dictionary) -> void:
 	var z_metric_dir := z["facing"] as Vector2
 	var z_rot_dir: Vector2 = map._rotate_local(z_metric_dir)
 	var z_scr_dir := FloatingOrigin.meters_to_iso(z_rot_dir)
+	var is_boss := bool(z.get("is_boss", false))
+	if is_boss:
+		var b_dir := "east" if z_scr_dir.x >= 0.0 else "west"
+		if absf(z_scr_dir.x) < absf(z_scr_dir.y) * 0.82:
+			b_dir = "south" if z_scr_dir.y > 0.0 else "north"
+		var atk_t := float(z.get("attack_anim_timer", 0.0))
+		var btex: Texture2D = null
+		if atk_t > 0.0:
+			var atk_prog := clampf(1.0 - (atk_t / 0.56), 0.0, 0.999)
+			var atk_idx := clampi(int(floor(atk_prog * 8.0)), 0, 7)
+			var atk_list: Array = BOSS_ZOMBIE_ATTACK_FRAMES.get(b_dir, BOSS_ZOMBIE_ATTACK_FRAMES["south"]) as Array
+			btex = atk_list[atk_idx] as Texture2D
+		else:
+			var b_rate := 9.0 if String(z.get("state", "")) == "chase" else 5.5
+			var b_frame := int(floor(map.elapsed * b_rate + float(idx) * 0.43)) % 8
+			var b_list: Array = BOSS_ZOMBIE_FRAMES.get(b_dir, BOSS_ZOMBIE_FRAMES["south"]) as Array
+			btex = b_list[b_frame] as Texture2D
+		if btex != null:
+			var bscale := ACTOR_SCALE * 1.5 * float(map.zoom_level)
+			var bsz := Vector2(btex.get_width(), btex.get_height()) * bscale
+			var bdst := Rect2(Vector2(-bsz.x * 0.5, -(bsz.y * 0.80)), bsz)
+			map.draw_set_transform(z_scr, 0.0, Vector2.ONE)
+			map.draw_texture_rect(btex, bdst, false)
+			map.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		var bname := String(z.get("display_name", "Cashier #0"))
+		var head_off := 118.0 * float(map.zoom_level)
+		map.draw_string(map.font, z_scr + Vector2(-34.0, -head_off), bname, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("ffd84d"))
+		var bmax := maxi(1, int(z.get("max_hp", WorldZombieManager.ZOMBIE_MAX_HP * 8)))
+		var bhp := clampi(int(z["hp"]), 0, bmax)
+		var bbw := 34.0 * float(map.zoom_level)
+		var bbx := z_scr.x - bbw * 0.5
+		var bby := z_scr.y - head_off + 5.0
+		map.draw_rect(Rect2(bbx, bby, bbw, 3.5 * float(map.zoom_level)), Color(0.1, 0.1, 0.1, 0.9))
+		map.draw_rect(Rect2(bbx, bby, bbw * float(bhp) / float(bmax), 3.5 * float(map.zoom_level)), Color("e6a952"))
+		return
 	var dir_name := "side"
 	if absf(z_scr_dir.x) < absf(z_scr_dir.y) * 0.82:
 		dir_name = "front" if z_scr_dir.y > 0.0 else "back"
@@ -333,6 +466,33 @@ static func draw_iso_colonist(map: Node2D, c_pawn: ColonistPawn) -> void:
 		map.draw_string(map.font, Vector2(p_screen.x - 18.0, head_y), "[FIGHT]", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color("e05a47"))
 	elif not c_pawn.inventory.is_empty():
 		map.draw_string(map.font, Vector2(p_screen.x - 14.0, head_y), "[BAG]", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color("d8a962"))
+
+
+static func draw_iso_colonist_silhouette(map: Node2D, c_pawn: ColonistPawn) -> void:
+	if c_pawn == null or c_pawn.downed or c_pawn.hp <= 0:
+		return
+	var p_screen: Vector2 = map._screen_pos(c_pawn.pos)
+	var ring_col := Color("f5d27a") if c_pawn.is_selected else Color("63e0e8")
+	ring_col.a = 0.65
+	map.draw_arc(p_screen, 9.5 * map.zoom_level, 0.0, TAU, 20, ring_col, 1.6)
+	var fdir: Vector2 = map.facing_dir if c_pawn == map.pawn else c_pawn.facing
+	if c_pawn.has_meta("facing_metric"):
+		fdir = FloatingOrigin.meters_to_iso(map._rotate_local(c_pawn.get_meta("facing_metric") as Vector2)).normalized()
+	elif int(map.camera_rotation) != 0 and fdir.length_squared() > 0.0001:
+		fdir = FloatingOrigin.meters_to_iso(map._rotate_local(FloatingOrigin.iso_to_meters(fdir))).normalized()
+	var walking_now: bool = (map.is_walking or not c_pawn.nav_path_tiles.is_empty()) if c_pawn == map.pawn else (not c_pawn.nav_path_tiles.is_empty() or c_pawn.state == ColonistPawn.State.MOVING)
+	var dir_name := "side"
+	if absf(fdir.x) < absf(fdir.y) * 0.82:
+		dir_name = "front" if fdir.y > 0.0 else "back"
+	var st_name := "walk_%d" % (int(floor(map.elapsed * 8.0)) % 2) if walking_now else "idle"
+	var pvar := absi(c_pawn.palette_variant) % 6
+	var vname := "player_v%d_%s_%s.png" % [pvar, dir_name, st_name]
+	var tex := map.player_textures.get(vname, map.player_textures.get("player_%s_%s.png" % [dir_name, st_name], null)) as Texture2D
+	if tex != null:
+		var flip := (dir_name == "side" and fdir.x < 0.0)
+		draw_flipped_actor_tex(map, tex, p_screen, flip, Color(0.18, 0.42, 0.52, 0.68))
+	else:
+		map.draw_circle(p_screen, 5.0 * map.zoom_level, Color(0.18, 0.42, 0.52, 0.68))
 
 
 static func collect_visible_vehicles(map: Node2D, vis_bounds: Rect2i) -> Array[Dictionary]:

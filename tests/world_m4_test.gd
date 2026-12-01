@@ -62,7 +62,17 @@ func run() -> void:
 	check(scene.camera_focus_world_pos.distance_meters_to(dest) == 0 and sim.player_pos.distance_meters_to(start) == 0, "Camera-only admin teleport")
 	var pair := _door_pair(stream)
 	if pair.is_empty():
-		HouseGen.spawn_house_near_player(sim)
+		var pt: Vector2i = scene.pawn.get_tile_coords()
+		for dy_r in range(-1, 2):
+			for dx_r in range(-1, 2):
+				var rt := Vector2i(pt.x + 6 + dx_r, pt.y + dy_r)
+				if dx_r == 0 and dy_r == 0:
+					stream.set_tile_override(sim.region_id, rt.x, rt.y, 0, ChunkData.TileType.FLOOR)
+				elif dx_r == 0 and dy_r == 1:
+					stream.set_tile_override(sim.region_id, rt.x, rt.y, 0, ChunkData.TileType.DOOR_CLOSED)
+				else:
+					stream.set_tile_override(sim.region_id, rt.x, rt.y, 0, ChunkData.TileType.WALL)
+		stream.set_tile_override(sim.region_id, pt.x + 6, pt.y + 2, 0, ChunkData.TileType.GRASS)
 		pair = _door_pair(stream)
 	check(not pair.is_empty(), "Building with a door available for navigation")
 	if not pair.is_empty():

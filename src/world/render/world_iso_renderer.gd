@@ -3,6 +3,14 @@ extends RefCounted
 ## Coordinates isometric 64x80 world rendering, Y-sorted actors, roofs, and overlays.
 
 const IsoConst = preload("res://src/world/render/world_iso_constants.gd")
+const SM_PROP_TEXTURES := {
+	"sm_shelf_food": preload("res://assets/pixel/props/supermarket/sm_shelf_food.png"),
+	"sm_shelf_supplies": preload("res://assets/pixel/props/supermarket/sm_shelf_supplies.png"),
+	"sm_fridge": preload("res://assets/pixel/props/supermarket/sm_fridge.png"),
+	"sm_checkout": preload("res://assets/pixel/props/supermarket/sm_checkout.png"),
+	"sm_cart": preload("res://assets/pixel/props/supermarket/sm_cart.png"),
+	"sm_crate_pallet": preload("res://assets/pixel/props/supermarket/sm_crate_pallet.png"),
+}
 const ChunkBaker = preload("res://src/world/render/world_chunk_baker.gd")
 const RoofRenderer = preload("res://src/world/render/world_roof_renderer.gd")
 const TerrainCache = preload("res://src/world/render/world_terrain_cache.gd")
@@ -241,6 +249,9 @@ static func draw_world(map: Node2D) -> void:
 			iso_roof_ctx.get("visible_entries", []) as Array[Dictionary]
 		)
 		map.last_occluding_draw_count = int(iso_roof_ctx.get("occ_draws", 0)) + roof_occ
+		if map.has_meta("_occluded_pawns"):
+			for occ_cp_raw: Variant in (map.get_meta("_occluded_pawns") as Array):
+				VehicleRenderer.draw_iso_colonist_silhouette(map, occ_cp_raw as ColonistPawn)
 	_draw_discovered_poi_badges(map, vis_bounds)
 	_draw_adapted_building_badges(map, vis_bounds)
 	_draw_direct_vision_and_noise(map, cam_local, center_px, origin_e_m, origin_n_m)
@@ -333,8 +344,9 @@ static func draw_isometric_atlas(
 		var ch := vc["chunk"] as ChunkData
 		var cid: String = ch.key.to_id()
 		var entry: Dictionary = map.chunk_render_cache.get(cid, {}) as Dictionary
-		if entry.is_empty() or int(entry.get("rot", -1)) != rot or int(entry.get("rev", -1)) != map.chunk_cache_rev:
-			if can_defer_bake and baked_this_frame >= 1 and (Time.get_ticks_usec() - bake_t0) >= 6000:
+		var rot_mismatch := int(entry.get("rot", -1)) != rot
+		if entry.is_empty() or rot_mismatch or int(entry.get("rev", -1)) != map.chunk_cache_rev:
+			if can_defer_bake and not rot_mismatch and baked_this_frame >= 1 and (Time.get_ticks_usec() - bake_t0) >= 6000:
 				map.queue_redraw()
 				if entry.is_empty():
 					continue
@@ -452,13 +464,40 @@ static func draw_isometric_atlas(
 		if s_scr.x < -64.0 or s_scr.x > vp.x + 64.0 or s_scr.y < -64.0 or s_scr.y > vp.y + 80.0:
 			continue
 		actors.append({"kind": "survivor", "surv": surv, "scr": s_scr, "d": s_rot.x - s_rot.y, "rot_m": s_rot})
+	if in_supermarket_interior and ("supermarket_interior" in map):
+		for pr_var: Variant in map.supermarket_interior.get("props", []):
+			var pr: Dictionary = pr_var as Dictionary
+			var ptile := pr.get("tile", Vector2i.ZERO) as Vector2i
+			var ptex := SM_PROP_TEXTURES.get(String(pr.get("prop_id", "")), null) as Texture2D
+			if ptex == null:
+				continue
+			var cm := pr.get("center_m", Vector2(float(ptile.x) + 0.5, float(ptile.y) + 0.5)) as Vector2
+			var p_local := Vector2(cm.x - origin_e_m, cm.y - origin_n_m)
+			var p_rot: Vector2 = map._rotate_local(p_local)
+			var p_scr: Vector2 = map._world_m_to_screen(p_local, cam_local, center_px)
+			actors.append({
+				"kind": "sm_prop",
+				"tex": ptex,
+				"scr": p_scr,
+				"scale": float(pr.get("scale", 1.0)),
+				"foot_drop": float(pr.get("foot_drop", 14.0)),
+				"flip": bool(pr.get("flip", false)),
+				"d": p_rot.x - p_rot.y,
+				"rot_m": p_rot,
+			})
 	for zi in map.zombie_mgr.zombies.size():
-		if in_supermarket_interior:
-			break
 		var z: Dictionary = map.zombie_mgr.zombies[zi]
 		var zpos := z["pos"] as WorldPosition
-		if expl != null and expl.enabled and not expl.is_tile_visible(zpos.to_tile_coords()):
-			continue
+		if in_supermarket_interior:
+			if zpos.floor_id != floor_id or not bool(z.get("is_boss", false)):
+				continue
+			if String(z.get("boss_id", "")) != String(map.supermarket_interior.get("entity_id", "")):
+				continue
+		else:
+			if zpos.floor_id != floor_id:
+				continue
+			if expl != null and expl.enabled and not expl.is_tile_visible(zpos.to_tile_coords()):
+				continue
 		var z_local: Vector2 = map.sim.floating_origin.world_to_local_meters(zpos)
 		var z_rot: Vector2 = map._rotate_local(z_local)
 		var z_scr: Vector2 = map._world_m_to_screen(z_local, cam_local, center_px)
@@ -500,6 +539,9 @@ static func draw_isometric_atlas(
 			RenderingServer.canvas_item_add_texture_rect(canvas_rid_sm, sm_ov["screen_rect"] as Rect2, btex.get_rid(), false, draw_col)
 		for act_f: Dictionary in front_actors:
 			draw_iso_actor_entry(map, act_f)
+
+	if in_supermarket_interior:
+		RoofRenderer.draw_supermarket_front_cutaway_walls(map, indoor_rect, cam_local, center_px, origin_e_m, origin_n_m, zoom, floor_id)
 
 	# Local occluder cutaway pass (only 5x5 tiles around visible pawns)
 	var occ_draws := 0
@@ -634,4 +676,3 @@ static func _draw_adapted_building_badges(map: Node2D, vis_bounds: Rect2i) -> vo
 
 static func _draw_direct_vision_and_noise(map: Node2D, cam_local: Vector2, center_px: Vector2, origin_e_m: float, origin_n_m: float) -> void:
 	OverlayRenderer.draw_direct_vision_and_noise(map, cam_local, center_px, origin_e_m, origin_n_m)
-

@@ -123,7 +123,15 @@ func _run() -> void:
 				ChunkData.TileType.FLOOR: has_floor = true
 				ChunkData.TileType.DOOR_CLOSED: has_door = true
 	_must(has_road and has_bridge, "OSM chunk must rasterize roads and bridges over rivers")
-	_must(has_wall and has_floor and has_door, "OSM chunk must rasterize building walls, floor and door")
+	_must(has_wall, "OSM chunk must rasterize solid building walls")
+	var live_has_portal := false
+	for ent: Dictionary in live_chunk.entities:
+		if String(ent.get("kind", "")) == "building":
+			var m: Dictionary = ent.get("meta", {}) as Dictionary
+			if bool(m.get("portal_building", false)) and bool(m.get("solid_exterior", false)):
+				live_has_portal = true
+				break
+	_must(live_has_portal, "OSM chunk building must expose solid_exterior + portal_building")
 
 	# 4. Verify rotated small building quantization + 1m road buffer + road-facing door
 	var rot_ck := ChunkKey.new("vietnam", tck.cx + 3, tck.cy + 3, 0)
@@ -153,8 +161,7 @@ func _run() -> void:
 	var rot_chunk := OsmStreamer.rasterize_osm_chunk(rot_ck, rot_compact.get("elements", []) as Array)
 	var road_intact := true
 	var buffer_clear := true
-	var rot_floor := 0
-	var rot_door_y := -1
+	var rot_walls := 0
 	for lx in range(6, 56):
 		if rot_chunk.get_tile(lx, 10) != ChunkData.TileType.ROAD:
 			road_intact = false
@@ -163,13 +170,21 @@ func _run() -> void:
 	for ly in 64:
 		for lx in 64:
 			var tt := rot_chunk.get_tile(lx, ly)
-			if tt == ChunkData.TileType.FLOOR:
-				rot_floor += 1
-			elif tt == ChunkData.TileType.DOOR_CLOSED:
-				rot_door_y = ly
+			if tt == ChunkData.TileType.WALL:
+				rot_walls += 1
+	var rot_ent_ok := false
+	for ent: Dictionary in rot_chunk.entities:
+		if String(ent.get("kind", "")) == "building":
+			var m: Dictionary = ent.get("meta", {}) as Dictionary
+			var et: Variant = m.get("entrance_tile")
+			if et is Vector2i:
+				var et_v := et as Vector2i
+				var ly_e := et_v.y - rot_ck.cy * 64
+				if ly_e >= 12 and ly_e <= 17:
+					rot_ent_ok = true
 	_must(road_intact, "Existing OSM road tiles must stay 100% intact")
 	_must(buffer_clear, "1m sidewalk buffer next to road must not be overwritten by building walls")
-	_must(rot_floor >= 9 and rot_door_y >= 13 and rot_door_y <= 16, "Rotated small building must quantize to orthogonal box with road-facing door")
+	_must(rot_walls >= 20 and rot_ent_ok, "Rotated small building must quantize to solid orthogonal box with road-facing entrance_tile")
 
 	# 5. Verify large L-shaped hospital 4x4 massing, POI role, levels, and interior subdivision
 	var l_pts_m := [
@@ -207,15 +222,13 @@ func _run() -> void:
 	_must(String(hosp_ent.get("name", "")) == "General Hospital", "Hospital entity must preserve OSM name")
 	_must(int((hosp_ent.get("meta", {}) as Dictionary).get("levels", 1)) == 3, "Hospital must preserve building:levels=3")
 	var hosp_walls := 0
-	var hosp_floors := 0
-	var hosp_doors := 0
 	for ly in 64:
 		for lx in 64:
-			match hosp_chunk.get_tile(lx, ly):
-				ChunkData.TileType.WALL: hosp_walls += 1
-				ChunkData.TileType.FLOOR: hosp_floors += 1
-				ChunkData.TileType.DOOR_CLOSED: hosp_doors += 1
-	_must(hosp_walls > 20 and hosp_floors > 150 and hosp_doors >= 1, "L-shaped hospital must mass into orthogonal rooms with walls, floors, and doors")
+			if hosp_chunk.get_tile(lx, ly) == ChunkData.TileType.WALL:
+				hosp_walls += 1
+	var hosp_meta: Dictionary = hosp_ent.get("meta", {}) as Dictionary
+	var hosp_et: Variant = hosp_meta.get("entrance_tile")
+	_must(hosp_walls > 200 and bool(hosp_meta.get("solid_exterior", false)) and hosp_et is Vector2i and (hosp_et as Vector2i).x > -900000, "L-shaped hospital must mass into solid exterior with portal entrance_tile")
 	_must(hosp_chunk.get_tile(38, 48) == ChunkData.TileType.GRASS, "Concave notch of L-shaped hospital must remain open GRASS")
 
 	# Cleanup test cache file

@@ -97,19 +97,19 @@ func run() -> void:
 	scene.mouse_screen_pos = center_px
 
 	# ------------------------------------------------------------------
-	# 2. Q / E 90° isometric rotation + tile cursor + blueprint parity
+	# 2. Q / F 90° isometric rotation + tile cursor + blueprint parity
 	# ------------------------------------------------------------------
 	scene.camera_rotation = 0
 	var focus_tile := Vector2i(20, 20)
 	scene._focus_camera(WorldPosition.new(scene.sim.region_id, focus_tile.x * 1000 + 500, focus_tile.y * 1000 + 500, 0))
 	for step_rot in [1, 2, 3, 0]:
-		scene._unhandled_key_input(_key_event(KEY_E))
-		check(scene.camera_rotation == step_rot, "KEY_E rotates right 90° step -> %d" % step_rot)
-		check(scene._screen_tile(center_px) == focus_tile, "Center screen tile remains pinned after E rotation %d" % step_rot)
+		scene._unhandled_key_input(_key_event(KEY_F))
+		check(scene.camera_rotation == step_rot, "KEY_F rotates right 90° step -> %d" % step_rot)
+		check(scene._screen_tile(center_px) == focus_tile, "Center screen tile remains pinned after F rotation %d" % step_rot)
 	scene._unhandled_key_input(_key_event(KEY_Q))
 	check(scene.camera_rotation == 3, "KEY_Q rotates left 90° (0 -> 3)")
-	scene._unhandled_key_input(_key_event(KEY_E))
-	check(scene.camera_rotation == 0, "KEY_E returns 3 -> 0")
+	scene._unhandled_key_input(_key_event(KEY_F))
+	check(scene.camera_rotation == 0, "KEY_F returns 3 -> 0")
 
 	# Prepare clear 16x16 yard and built house with closed door
 	for y in range(10, 32):

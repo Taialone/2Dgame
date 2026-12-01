@@ -48,7 +48,7 @@ func run() -> void:
 			for dx in range(-2,3):
 				var chunk := reader.read_chunk(ChunkKey.new("vietnam",key.cx+dx,key.cy+dy,0))
 				road_tiles += chunk.tiles.count(ChunkData.TileType.ROAD)
-				buildings += chunk.tiles.count(ChunkData.TileType.FLOOR)
+				buildings += chunk.tiles.count(ChunkData.TileType.FLOOR) + chunk.tiles.count(ChunkData.TileType.WALL)
 		check(road_tiles > 0 and buildings > 0, "OSM roads and buildings near " + gps)
 	for asia_gps in ["13.7563,100.5018", "35.6762,139.6503", "37.5665,126.9780", "28.6139,77.2090", "-6.2088,106.8456", "24.7136,46.6753", "39.9334,32.8597"]:
 		var apos := Coordinates.from_google_maps(asia_gps, reader.metadata)
@@ -61,7 +61,7 @@ func run() -> void:
 				var achunk := reader.read_chunk(ChunkKey.new("vietnam", akey.cx + dx, akey.cy + dy, 0))
 				HouseGen.decorate_chunk(achunk)
 				proc_roads += achunk.tiles.count(ChunkData.TileType.ROAD)
-				proc_floors += achunk.tiles.count(ChunkData.TileType.FLOOR)
+				proc_floors += achunk.tiles.count(ChunkData.TileType.FLOOR) + achunk.tiles.count(ChunkData.TileType.WALL)
 		check(proc_roads > 0 and proc_floors > 0, "Procedural roads and buildings near Asian city " + asia_gps)
 	for sea_gps in ["12.00,112.00", "15.00,90.00", "40.00,135.00"]:
 		var key := Coordinates.from_google_maps(sea_gps, reader.metadata).to_chunk_key()

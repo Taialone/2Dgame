@@ -112,11 +112,12 @@ static func draw_supermarket_exterior_campuses(
 	var xform := Transform2D(0.0, Vector2(zoom, zoom), 0.0, center_px - FloatingOrigin.meters_to_iso(map._rotate_local(cam_local)) * zoom)
 	var seen: Dictionary = {}
 	for ce: Dictionary in visible_entries:
+		var ce_cid := String(ce.get("cid", ""))
 		for b_raw: Variant in ce.get("roofs", []):
 			var b := b_raw as Dictionary
 			if bool(b.get("is_player", false)):
 				continue
-			var k := String(b.get("key", ""))
+			var k := "%s|%s" % [ce_cid, String(b.get("key", ""))]
 			if seen.has(k):
 				continue
 			seen[k] = true
@@ -211,9 +212,10 @@ static func draw_supermarket_isolated_interior(
 
 	var int_arch := String(map.supermarket_interior.get("archetype", "supermarket_vn")) if ("supermarket_interior" in map) else "supermarket_vn"
 	var int_seed := int(map.supermarket_interior.get("style_seed", 0)) if ("supermarket_interior" in map) else 0
-	var use_cool_floor := (int_arch == "supermarket_vn" or int_arch == "clinic_vn")
-	var fcol_a := Color("e4e9ee") if use_cool_floor else Color("d8d0c2")
-	var fcol_b := Color("d6dde4") if use_cool_floor else Color("cec5b5")
+	var is_sm_apoc := (int_arch == "supermarket_vn")
+	var use_cool_floor := (int_arch == "clinic_vn")
+	var fcol_a := Color("8a8d86") if is_sm_apoc else (Color("e4e9ee") if use_cool_floor else Color("d8d0c2"))
+	var fcol_b := Color("7d8179") if is_sm_apoc else (Color("d6dde4") if use_cool_floor else Color("cec5b5"))
 
 	# Draw clean interior floor tiles inside the isolated building room
 	for ty in range(y0, y1):
@@ -224,16 +226,39 @@ static func draw_supermarket_isolated_interior(
 				var p1: Vector2 = map._world_m_to_screen(Vector2(float(tx + 1) - origin_e_m, float(ty) - origin_n_m), cam_local, center_px)
 				var p2: Vector2 = map._world_m_to_screen(Vector2(float(tx + 1) - origin_e_m, float(ty + 1) - origin_n_m), cam_local, center_px)
 				var p3: Vector2 = map._world_m_to_screen(Vector2(float(tx) - origin_e_m, float(ty + 1) - origin_n_m), cam_local, center_px)
-				var fcol := fcol_a if ((tx + ty) & 1) == 0 else fcol_b
+				var is_damp := is_sm_apoc and (tx <= 2 or ty <= 2 or ty >= y1 - 3) and ((tx * 7 + ty * 13) % 7 == 0)
+				var fcol := Color("6c7068") if is_damp else (fcol_a if ((tx + ty) & 1) == 0 else fcol_b)
 				map.draw_colored_polygon(PackedVector2Array([p0, p1, p2, p3]), fcol)
 
-	# Draw perimeter walls & doors cached in ArrayMesh
-	var sig := [x0, y0, x1, y1, rot, origin_e_m, origin_n_m, map.chunk_cache_rev, int_arch, int_seed]
-	if ("_sm_interior_sig" in map) and sig != map._sm_interior_sig:
-		var wb := BuildingRenderer.new_batch()
+	if is_sm_apoc:
+		var back_walls: Array[Vector2i] = []
 		for ty in range(y0, y1):
 			for tx in range(x0, x1):
-				var t := streamer.get_tile_at(rid, tx, ty, floor_id)
+				if (tx == x0 or ty == y1 - 1) and streamer.get_tile_at(rid, tx, ty, floor_id) == ChunkData.TileType.WALL:
+					back_walls.append(Vector2i(tx, ty))
+		back_walls.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return (a.x - a.y) < (b.x - b.y))
+		for wt: Vector2i in back_walls:
+			_draw_sm_concrete_wall(map, wt.x, wt.y, cam_local, center_px, origin_e_m, origin_n_m, zoom, 38.0 * zoom, true)
+	else:
+		# Draw back perimeter walls & doors cached in ArrayMesh (sorted back-to-front by iso Y)
+		var center_m := Vector2(float(x0 + x1) * 0.5, float(y0 + y1) * 0.5)
+		var sig := [x0, y0, x1, y1, rot, origin_e_m, origin_n_m, map.chunk_cache_rev, int_arch, int_seed]
+		if ("_sm_interior_sig" in map) and sig != map._sm_interior_sig:
+			var wb := BuildingRenderer.new_batch()
+			var back_tiles: Array[Dictionary] = []
+			for ty in range(y0, y1):
+				for tx in range(x0, x1):
+					var t := streamer.get_tile_at(rid, tx, ty, floor_id)
+					if t != ChunkData.TileType.WALL and t != ChunkData.TileType.DOOR_CLOSED and t != ChunkData.TileType.DOOR_OPEN:
+						continue
+					var iso_p := FloatingOrigin.meters_to_iso(map._rotate_local(Vector2(float(tx) + 0.5, float(ty) + 0.5) - center_m))
+					if iso_p.y < -0.1:
+						back_tiles.append({"tx": tx, "ty": ty, "t": t, "y": iso_p.y})
+			back_tiles.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["y"]) < float(b["y"]))
+			for wt: Dictionary in back_tiles:
+				var tx := int(wt["tx"])
+				var ty := int(wt["ty"])
+				var t := int(wt["t"])
 				if t == ChunkData.TileType.WALL:
 					var wmask := 0
 					if streamer.get_tile_at(rid, tx, ty - 1, floor_id) in [ChunkData.TileType.WALL, ChunkData.TileType.DOOR_CLOSED, ChunkData.TileType.DOOR_OPEN]:
@@ -245,7 +270,7 @@ static func draw_supermarket_isolated_interior(
 					if streamer.get_tile_at(rid, tx - 1, ty, floor_id) in [ChunkData.TileType.WALL, ChunkData.TileType.DOOR_CLOSED, ChunkData.TileType.DOOR_OPEN]:
 						wmask |= 8
 					BuildingRenderer.append_connected_wall_tile(wb, float(tx) - origin_e_m, float(ty) - origin_n_m, tx, ty, "", wmask, rot, 1.0, style_id, int_seed, int_arch)
-				elif t == ChunkData.TileType.DOOR_CLOSED or t == ChunkData.TileType.DOOR_OPEN:
+				else:
 					var dmask := 0
 					if streamer.get_tile_at(rid, tx, ty - 1, floor_id) == ChunkData.TileType.WALL:
 						dmask |= 1
@@ -256,12 +281,12 @@ static func draw_supermarket_isolated_interior(
 					if streamer.get_tile_at(rid, tx - 1, ty, floor_id) == ChunkData.TileType.WALL:
 						dmask |= 8
 					BuildingRenderer.append_connected_door_tile(wb, float(tx) - origin_e_m, float(ty) - origin_n_m, t == ChunkData.TileType.DOOR_OPEN, "", dmask, rot, 1.0, style_id)
-		map._sm_interior_mesh = BuildingRenderer.build_array_mesh(wb.verts, wb.cols, wb.uvs)
-		map._sm_interior_sig = sig
+			map._sm_interior_mesh = BuildingRenderer.build_array_mesh(wb.verts, wb.cols, wb.uvs)
+			map._sm_interior_sig = sig
 
-	if ("_sm_interior_mesh" in map) and map._sm_interior_mesh != null:
-		var xform := Transform2D(0.0, Vector2(zoom, zoom), 0.0, center_px - FloatingOrigin.meters_to_iso(map._rotate_local(cam_local)) * zoom)
-		RenderingServer.canvas_item_add_mesh(map.get_canvas_item(), map._sm_interior_mesh.get_rid(), xform, Color.WHITE, CountryStyle.get_atlas_rid("vn"))
+		if ("_sm_interior_mesh" in map) and map._sm_interior_mesh != null:
+			var xform := Transform2D(0.0, Vector2(zoom, zoom), 0.0, center_px - FloatingOrigin.meters_to_iso(map._rotate_local(cam_local)) * zoom)
+			RenderingServer.canvas_item_add_mesh(map.get_canvas_item(), map._sm_interior_mesh.get_rid(), xform, Color.WHITE, CountryStyle.get_atlas_rid("vn"))
 
 	# Draw interior furniture & crates mirrored into floor_id = 1
 	var int_ch: ChunkData = streamer.get_chunk(rid, 0, 0, floor_id)
@@ -294,6 +319,100 @@ static func draw_supermarket_isolated_interior(
 			map.draw_string(map.font, ex_pos + Vector2(-16.0, -10.0), "[E] Exit", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("f5d26b"))
 
 
+static func draw_supermarket_front_cutaway_walls(map: Node2D, indoor_rect: Rect2, cam_local: Vector2, center_px: Vector2, origin_e_m: float, origin_n_m: float, zoom: float, floor_id: int) -> void:
+	var x0 := floori(indoor_rect.position.x)
+	var y0 := floori(indoor_rect.position.y)
+	var x1 := ceili(indoor_rect.end.x)
+	var y1 := ceili(indoor_rect.end.y)
+	var streamer: ChunkStreamer = map.sim.streamer
+	var rid: String = String(map.sim.region_id)
+	var int_arch := String(map.supermarket_interior.get("archetype", "supermarket_vn")) if ("supermarket_interior" in map) else "supermarket_vn"
+	if int_arch == "supermarket_vn":
+		var front_walls: Array[Vector2i] = []
+		for ty in range(y0, y1):
+			for tx in range(x0, x1):
+				if (tx == x1 - 1 or ty == y0) and not (tx == x0 or ty == y1 - 1):
+					if streamer.get_tile_at(rid, tx, ty, floor_id) == ChunkData.TileType.WALL:
+						front_walls.append(Vector2i(tx, ty))
+		front_walls.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return (a.x - a.y) < (b.x - b.y))
+		for wt: Vector2i in front_walls:
+			_draw_sm_concrete_wall(map, wt.x, wt.y, cam_local, center_px, origin_e_m, origin_n_m, zoom, 15.0 * zoom, false)
+		return
+	var rot: int = int(map.camera_rotation) & 3
+	var int_seed := int(map.supermarket_interior.get("style_seed", 0)) if ("supermarket_interior" in map) else 0
+	var center_m := Vector2(float(x0 + x1) * 0.5, float(y0 + y1) * 0.5)
+	var front_tiles: Array[Dictionary] = []
+	for ty in range(y0, y1):
+		for tx in range(x0, x1):
+			var t := streamer.get_tile_at(rid, tx, ty, floor_id)
+			if t != ChunkData.TileType.WALL and t != ChunkData.TileType.DOOR_CLOSED and t != ChunkData.TileType.DOOR_OPEN:
+				continue
+			var iso_p := FloatingOrigin.meters_to_iso(map._rotate_local(Vector2(float(tx) + 0.5, float(ty) + 0.5) - center_m))
+			if iso_p.y >= -0.1:
+				front_tiles.append({"tx": tx, "ty": ty, "t": t, "y": iso_p.y})
+	front_tiles.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["y"]) < float(b["y"]))
+	var wb := BuildingRenderer.new_batch()
+	for wt: Dictionary in front_tiles:
+		var tx := int(wt["tx"])
+		var ty := int(wt["ty"])
+		var t := int(wt["t"])
+		if t == ChunkData.TileType.WALL:
+			var wmask := 0
+			if streamer.get_tile_at(rid, tx, ty - 1, floor_id) in [ChunkData.TileType.WALL, ChunkData.TileType.DOOR_CLOSED, ChunkData.TileType.DOOR_OPEN]:
+				wmask |= 1
+			if streamer.get_tile_at(rid, tx + 1, ty, floor_id) in [ChunkData.TileType.WALL, ChunkData.TileType.DOOR_CLOSED, ChunkData.TileType.DOOR_OPEN]:
+				wmask |= 2
+			if streamer.get_tile_at(rid, tx, ty + 1, floor_id) in [ChunkData.TileType.WALL, ChunkData.TileType.DOOR_CLOSED, ChunkData.TileType.DOOR_OPEN]:
+				wmask |= 4
+			if streamer.get_tile_at(rid, tx - 1, ty, floor_id) in [ChunkData.TileType.WALL, ChunkData.TileType.DOOR_CLOSED, ChunkData.TileType.DOOR_OPEN]:
+				wmask |= 8
+			BuildingRenderer.append_connected_wall_tile(wb, float(tx) - origin_e_m, float(ty) - origin_n_m, tx, ty, "", wmask, rot, 0.35, "vn", int_seed, int_arch)
+		else:
+			var dmask := 0
+			if streamer.get_tile_at(rid, tx, ty - 1, floor_id) == ChunkData.TileType.WALL:
+				dmask |= 1
+			if streamer.get_tile_at(rid, tx + 1, ty, floor_id) == ChunkData.TileType.WALL:
+				dmask |= 2
+			if streamer.get_tile_at(rid, tx, ty + 1, floor_id) == ChunkData.TileType.WALL:
+				dmask |= 4
+			if streamer.get_tile_at(rid, tx - 1, ty, floor_id) == ChunkData.TileType.WALL:
+				dmask |= 8
+			BuildingRenderer.append_connected_door_tile(wb, float(tx) - origin_e_m, float(ty) - origin_n_m, t == ChunkData.TileType.DOOR_OPEN, "", dmask, rot, 0.45, "vn")
+	var mesh := BuildingRenderer.build_array_mesh(wb.verts, wb.cols, wb.uvs)
+	map.set_meta("_sm_front_mesh", mesh)
+	if mesh != null:
+		var xform := Transform2D(0.0, Vector2(zoom, zoom), 0.0, center_px - FloatingOrigin.meters_to_iso(map._rotate_local(cam_local)) * zoom)
+		RenderingServer.canvas_item_add_mesh(map.get_canvas_item(), mesh.get_rid(), xform, Color.WHITE, CountryStyle.get_atlas_rid("vn"))
+
+
+static func _draw_sm_concrete_wall(map: Node2D, tx: int, ty: int, cam_local: Vector2, center_px: Vector2, origin_e_m: float, origin_n_m: float, zoom: float, wall_h: float, show_moss: bool) -> void:
+	var p0: Vector2 = map._world_m_to_screen(Vector2(float(tx) - origin_e_m, float(ty) - origin_n_m), cam_local, center_px)
+	var p1: Vector2 = map._world_m_to_screen(Vector2(float(tx + 1) - origin_e_m, float(ty) - origin_n_m), cam_local, center_px)
+	var p2: Vector2 = map._world_m_to_screen(Vector2(float(tx + 1) - origin_e_m, float(ty + 1) - origin_n_m), cam_local, center_px)
+	var p3: Vector2 = map._world_m_to_screen(Vector2(float(tx) - origin_e_m, float(ty + 1) - origin_n_m), cam_local, center_px)
+	var up := Vector2(0.0, -wall_h)
+	var t0 := p0 + up
+	var t1 := p1 + up
+	var t2 := p2 + up
+	var t3 := p3 + up
+	var rust := ((tx * 11 + ty * 17) % 9 == 0)
+	map.draw_colored_polygon(PackedVector2Array([p0, p1, t1, t0]), Color("7a523e") if rust else Color("8a8d86"))
+	map.draw_colored_polygon(PackedVector2Array([p1, p2, t2, t1]), Color("5a4236") if rust else Color("6c7068"))
+	if show_moss and ((tx + ty) % 3 != 0):
+		var m_up := Vector2(0.0, -wall_h * 0.28)
+		map.draw_colored_polygon(PackedVector2Array([p0, p1, p1 + m_up, p0 + m_up]), Color("4e6346"))
+		map.draw_colored_polygon(PackedVector2Array([p1, p2, p2 + m_up, p1 + m_up]), Color("4e6346"))
+	map.draw_colored_polygon(PackedVector2Array([t0, t1, t2, t3]), Color("4d524c"))
+	var out_col := Color("23211e")
+	var lw := maxf(1.0, 1.1 * zoom)
+	map.draw_polyline(PackedVector2Array([t0, t1, t2, t3, t0]), out_col, lw)
+	map.draw_line(p0, t0, out_col, lw)
+	map.draw_line(p1, t1, out_col, lw)
+	map.draw_line(p2, t2, out_col, lw)
+	map.draw_line(p0, p1, out_col, lw)
+	map.draw_line(p1, p2, out_col, lw)
+
+
 static func draw_unified_roofs_detail(
 	map: Node2D,
 	vis_bounds: Rect2i,
@@ -320,20 +439,27 @@ static func draw_unified_roofs_detail(
 	var active_pawn_m: Array[Vector2] = []
 	var active_pawn_tiles: Array[Vector2i] = []
 	var canon_occluders: Array[Dictionary] = []
+	var pawn_occ_checks: Array[Dictionary] = []
 	for cp: ColonistPawn in map.colonists:
 		if cp.on_expedition:
 			continue
 		var pm := Vector2(float(cp.pos.east_mm) * 0.001, float(cp.pos.north_mm) * 0.001)
 		active_pawn_m.append(pm)
 		active_pawn_tiles.append(Vector2i(floori(pm.x), floori(pm.y)))
-		if not cp.downed and not pawn_occluders.is_empty():
+		if not cp.downed:
 			var c_local: Vector2 = map.sim.floating_origin.world_to_local_meters(cp.pos)
 			var c_rot: Vector2 = map._rotate_local(c_local)
 			var c_iso: Vector2 = FloatingOrigin.meters_to_iso(c_rot)
-			canon_occluders.append({
-				"d": c_rot.x - c_rot.y,
-				"rect": Rect2(c_iso - Vector2(34.0, 44.0), Vector2(68.0, 54.0)),
+			pawn_occ_checks.append({
+				"pawn": cp,
+				"rot": c_rot,
+				"rect": Rect2(c_iso - Vector2(22.0, 44.0), Vector2(44.0, 50.0)),
 			})
+			if not pawn_occluders.is_empty():
+				canon_occluders.append({
+					"d": c_rot.x - c_rot.y,
+					"rect": Rect2(c_iso - Vector2(34.0, 44.0), Vector2(68.0, 54.0)),
+				})
 	if active_pawn_m.is_empty():
 		var player_m := Vector2(float(map.sim.player_pos.east_mm) * 0.001, float(map.sim.player_pos.north_mm) * 0.001)
 		active_pawn_m.append(player_m)
@@ -346,12 +472,14 @@ static func draw_unified_roofs_detail(
 	var has_canon_occ := not canon_occluders.is_empty()
 
 	for ce: Dictionary in visible_entries:
+		var ce_cid := String(ce.get("cid", ""))
 		for b_raw: Variant in ce.get("roofs", []):
 			var b := b_raw as Dictionary
-			var k := String(b["key"])
+			var k := "%s|%s" % [ce_cid, String(b["key"])]
 			if seen.has(k):
 				continue
-			if map.sim != null and map.sim.streamer != null and bool((map.sim.streamer.entity_deltas.get(k, {}) as Dictionary).get("demolished", false)):
+			var b_eid := String(b["key"])
+			if map.sim != null and map.sim.streamer != null and bool((map.sim.streamer.entity_deltas.get(b_eid, {}) as Dictionary).get("demolished", false)):
 				continue
 			seen[k] = true
 			var rect: Rect2 = b["bounds"] as Rect2
@@ -366,7 +494,7 @@ static func draw_unified_roofs_detail(
 				cutaway_keys.append(k)
 				continue
 			var is_occ := false
-			if has_canon_occ:
+			if has_canon_occ and not bool(b.get("portal_building", false)):
 				var p0 := BuildingRenderer.proj_canon(rect.position.x - origin_e_m, rect.position.y - origin_n_m, rot)
 				var p2 := BuildingRenderer.proj_canon(rect.end.x - origin_e_m, rect.end.y - origin_n_m, rot)
 				var r_iso := Rect2(p0, Vector2.ZERO).expand(p2).grow(18.0)
@@ -416,6 +544,38 @@ static func draw_unified_roofs_detail(
 				"forced_style": "",
 				"_occ": is_occ,
 			})
+
+	var occluded_pawns: Array[ColonistPawn] = []
+	var occ_pawn_seen: Dictionary = {}
+	if not pawn_occ_checks.is_empty():
+		for b: Dictionary in buildings:
+			var rect: Rect2 = b["bounds"] as Rect2
+			var lx0 := rect.position.x - origin_e_m
+			var ly0 := rect.position.y - origin_n_m
+			var lx1 := rect.end.x - origin_e_m
+			var ly1 := rect.end.y - origin_n_m
+			var c00: Vector2 = map._rotate_local(Vector2(lx0, ly0))
+			var c10: Vector2 = map._rotate_local(Vector2(lx1, ly0))
+			var c01: Vector2 = map._rotate_local(Vector2(lx0, ly1))
+			var c11: Vector2 = map._rotate_local(Vector2(lx1, ly1))
+			var max_rx := maxf(maxf(c00.x, c10.x), maxf(c01.x, c11.x))
+			var max_ry := maxf(maxf(c00.y, c10.y), maxf(c01.y, c11.y))
+			var i00 := FloatingOrigin.meters_to_iso(c00)
+			var i10 := FloatingOrigin.meters_to_iso(c10)
+			var i01 := FloatingOrigin.meters_to_iso(c01)
+			var i11 := FloatingOrigin.meters_to_iso(c11)
+			var b_iso := Rect2(i00, Vector2.ZERO).expand(i10).expand(i01).expand(i11)
+			b_iso.position.y -= 56.0
+			b_iso.size.y += 64.0
+			for pc: Dictionary in pawn_occ_checks:
+				var cp := pc["pawn"] as ColonistPawn
+				if occ_pawn_seen.has(cp):
+					continue
+				var c_rot := pc["rot"] as Vector2
+				if c_rot.x < max_rx - 0.15 and c_rot.y < max_ry - 0.15 and b_iso.intersects(pc["rect"] as Rect2):
+					occ_pawn_seen[cp] = true
+					occluded_pawns.append(cp)
+	map.set_meta("_occluded_pawns", occluded_pawns)
 
 	var sig: Array = [rot, map.chunk_cache_rev, origin_e_m, origin_n_m, fog_rev, room_rev, vis_cids, cutaway_keys, occ_keys]
 	if sig != map._roof_cache_sig:

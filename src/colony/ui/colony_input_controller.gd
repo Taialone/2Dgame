@@ -158,7 +158,7 @@ static func handle_key_input(map: Node2D, event: InputEvent) -> void:
 				LeaderSquad.cycle_escort_stance(map)
 			else:
 				map.rotate_camera(-1)
-				map.last_event_msg = "Camera angle: %d° (Q/E to rotate)" % (map.camera_rotation * 90)
+				map.last_event_msg = "Camera angle: %d° (Q/F to rotate)" % (map.camera_rotation * 90)
 		KEY_E:
 			var portal_pawn: ColonistPawn = map.get_direct_controlled_pawn() if map.commander_mode else (map.pawn if map.pawn != null else Leadership.find_leader(map.colonists))
 			if portal_pawn != null and map.try_toggle_supermarket_portal(portal_pawn):
@@ -180,8 +180,7 @@ static func handle_key_input(map: Node2D, event: InputEvent) -> void:
 				else:
 					ColonistStepper.direct_interact_nearby(map, dp)
 			else:
-				map.rotate_camera(1)
-				map.last_event_msg = "Camera angle: %d° (Q/E to rotate)" % (map.camera_rotation * 90)
+				map.last_event_msg = "Move to the cyan [E] tile to enter"
 		KEY_BRACKETRIGHT:
 			if map.commander_mode:
 				cycle_direct_control_pawn(map)
@@ -320,7 +319,8 @@ static func handle_key_input(map: Node2D, event: InputEvent) -> void:
 					map.last_event_msg = "Select non-leader colonists then press [Shift+F] to Follow Leader"
 				map._refresh_window()
 			else:
-				toggle_draft_selected(map)
+				map.rotate_camera(1)
+				map.last_event_msg = "Camera angle: %d° (Q/F to rotate)" % (map.camera_rotation * 90)
 		KEY_L:
 			if event.ctrl_pressed:
 				map.load_game()
