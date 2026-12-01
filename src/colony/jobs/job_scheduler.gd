@@ -6,11 +6,20 @@ extends RefCounted
 
 var tickets: Array[JobTicket] = []
 var _next_ticket_seq: int = 1
+var auto_scan_accum: float = 999.0
 
 
 func clear() -> void:
 	tickets.clear()
 	_next_ticket_seq = 1
+	auto_scan_accum = 999.0
+
+
+func should_auto_scan(interval: float = 0.4) -> bool:
+	if auto_scan_accum >= interval:
+		auto_scan_accum = 0.0
+		return true
+	return false
 
 
 func create_ticket(
@@ -19,6 +28,12 @@ func create_ticket(
 	work_sec: float = 3.0,
 	payload: Dictionary = {}
 ) -> JobTicket:
+	if tickets.size() >= 128:
+		var kept: Array[JobTicket] = []
+		for t in tickets:
+			if t != null and t.status != JobTicket.Status.COMPLETED and t.status != JobTicket.Status.CANCELLED:
+				kept.append(t)
+		tickets = kept
 	var tid := "job_%05d" % _next_ticket_seq
 	_next_ticket_seq += 1
 	var ticket := JobTicket.new(tid, job_type, target_pos, work_sec, payload)

@@ -308,14 +308,21 @@ static func open_door_if_closed(map: Node2D, c_pawn: ColonistPawn, tile: Vector2
 		if entity.get("kind") == "door" and Vector2i(int(entity["tile_x"]), int(entity["tile_y"])) == tile:
 			map.sim.streamer.set_entity_delta(String(entity["entity_id"]), {"open": true})
 			map._update_door_physics_shape(String(entity["entity_id"]), true)
-			map._invalidate_terrain_cache()
+			var door_ck_e := WorldPosition.new(map.sim.region_id, tile.x * 1000 + 500, tile.y * 1000 + 500, c_pawn.pos.floor_id).to_chunk_key()
+			if map.has_method("_invalidate_chunk_cache"):
+				map._invalidate_chunk_cache(door_ck_e.to_id())
+			else:
+				map._invalidate_terrain_cache()
 			opened_entity = true
 			break
 	if not opened_entity:
 		map.sim.streamer.set_tile_override(map.sim.region_id, tile.x, tile.y, c_pawn.pos.floor_id, ChunkData.TileType.DOOR_OPEN)
 		var door_ck := WorldPosition.new(map.sim.region_id, tile.x * 1000 + 500, tile.y * 1000 + 500, c_pawn.pos.floor_id).to_chunk_key()
 		ChunkColliderBuilder.rebuild_chunk_collider_and_nav(map.sim, door_ck, map.physics_root, map.chunk_bodies)
-		map._invalidate_terrain_cache()
+		if map.has_method("_invalidate_chunk_cache"):
+			map._invalidate_chunk_cache(door_ck.to_id())
+		else:
+			map._invalidate_terrain_cache()
 
 
 static func interrupt_player_order(map: Node2D, pawn: ColonistPawn, drop_carried: bool = true) -> void:

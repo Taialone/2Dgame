@@ -105,7 +105,12 @@ static func draw_hud(map: Node2D, vp: Vector2, p_ck: ChunkKey) -> void:
 	var vn_loc := ""
 	if map.use_national_map and map.sim.streamer.reader != null and "metadata" in map.sim.streamer.reader:
 		var meta: Dictionary = map.sim.streamer.reader.get("metadata")
-		var p_loc: String = map.Coordinates.format_location(map.sim.player_pos, meta)
+		var p_cid: String = map.sim.player_pos.to_chunk_key().to_id()
+		if map._hud_prov_chunk_id != p_cid:
+			map._hud_prov_chunk_id = p_cid
+			map._hud_prov_name = map.Coordinates.get_province_name(map.sim.player_pos, meta)
+		var p_gps: String = map.Coordinates.format_google_maps(map.sim.player_pos, meta)
+		var p_loc: String = ("%s (%s)" % [map._hud_prov_name, p_gps]) if (map._hud_prov_name != "" and p_gps != "") else p_gps
 		var cam_gps: String = map.Coordinates.format_google_maps(map.camera_focus_world_pos, meta)
 		if p_loc != "" or cam_gps != "":
 			vn_loc = "GLOBAL: %s | Cam GPS: %s" % [p_loc, cam_gps]

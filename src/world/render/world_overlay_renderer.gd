@@ -83,42 +83,55 @@ static func draw_fog_of_war_iso(
 	if expl == null or not expl.enabled:
 		return
 	var cs: int = Exploration.CELL_M
-	var min_cx: int = floori(float(vis_bounds.position.x) / float(cs)) - 1
-	var max_cx: int = ceili(float(vis_bounds.end.x) / float(cs)) + 1
-	var min_cy: int = floori(float(vis_bounds.position.y) / float(cs)) - 1
-	var max_cy: int = ceili(float(vis_bounds.end.y) / float(cs)) + 1
-	var fog_batch := BuildingRenderer.new_batch()
-	for cy in range(min_cy, max_cy + 1):
-		var ty0: int = cy * cs
-		var cx := min_cx
-		while cx <= max_cx:
-			var cell := Vector2i(cx, cy)
-			if expl.visible_cells.has(cell):
-				cx += 1
-				continue
-			var is_expl: bool = expl.explored_cells.has(cell)
-			var run_end := cx + 1
-			while run_end <= max_cx:
-				var ncell := Vector2i(run_end, cy)
-				if expl.visible_cells.has(ncell) or expl.explored_cells.has(ncell) != is_expl:
-					break
-				run_end += 1
-			var col := Color(0.03, 0.06, 0.09, 0.40) if is_expl else Color(0.02, 0.03, 0.05, 0.86)
-			var tx0: int = cx * cs
-			var tx1: int = run_end * cs
-			var p0: Vector2 = map._world_m_to_screen(Vector2(float(tx0) - origin_e_m, float(ty0) - origin_n_m), cam_local, center_px)
-			var p1: Vector2 = map._world_m_to_screen(Vector2(float(tx1) - origin_e_m, float(ty0) - origin_n_m), cam_local, center_px)
-			var p2: Vector2 = map._world_m_to_screen(Vector2(float(tx1) - origin_e_m, float(ty0 + cs) - origin_n_m), cam_local, center_px)
-			var p3: Vector2 = map._world_m_to_screen(Vector2(float(tx0) - origin_e_m, float(ty0 + cs) - origin_n_m), cam_local, center_px)
-			BuildingRenderer._push_quad(fog_batch, p0, p1, p2, p3, col)
-			cx = run_end
-	BuildingRenderer.flush_batch(map, false, fog_batch)
+	var raw_min_cx: int = floori(float(vis_bounds.position.x) / float(cs)) - 1
+	var raw_max_cx: int = ceili(float(vis_bounds.end.x) / float(cs)) + 1
+	var raw_min_cy: int = floori(float(vis_bounds.position.y) / float(cs)) - 1
+	var raw_max_cy: int = ceili(float(vis_bounds.end.y) / float(cs)) + 1
+	var min_cx: int = floori(float(raw_min_cx) / 8.0) * 8
+	var max_cx: int = ceili(float(raw_max_cx) / 8.0) * 8
+	var min_cy: int = floori(float(raw_min_cy) / 8.0) * 8
+	var max_cy: int = ceili(float(raw_max_cy) / 8.0) * 8
+	var rot: int = int(map.camera_rotation) & 3
+	var sig: Array = [rot, origin_e_m, origin_n_m, expl.fog_revision, min_cx, max_cx, min_cy, max_cy]
+	if sig != map._fog_cache_sig:
+		var fog_batch := BuildingRenderer.new_batch()
+		for cy in range(min_cy, max_cy + 1):
+			var ty0: int = cy * cs
+			var cx := min_cx
+			while cx <= max_cx:
+				var cell := Vector2i(cx, cy)
+				if expl.visible_cells.has(cell):
+					cx += 1
+					continue
+				var is_expl: bool = expl.explored_cells.has(cell)
+				var run_end := cx + 1
+				while run_end <= max_cx:
+					var ncell := Vector2i(run_end, cy)
+					if expl.visible_cells.has(ncell) or expl.explored_cells.has(ncell) != is_expl:
+						break
+					run_end += 1
+				var col := Color(0.03, 0.06, 0.09, 0.40) if is_expl else Color(0.02, 0.03, 0.05, 0.86)
+				var tx0: int = cx * cs
+				var tx1: int = run_end * cs
+				var p0: Vector2 = BuildingRenderer.proj_canon(float(tx0) - origin_e_m, float(ty0) - origin_n_m, rot)
+				var p1: Vector2 = BuildingRenderer.proj_canon(float(tx1) - origin_e_m, float(ty0) - origin_n_m, rot)
+				var p2: Vector2 = BuildingRenderer.proj_canon(float(tx1) - origin_e_m, float(ty0 + cs) - origin_n_m, rot)
+				var p3: Vector2 = BuildingRenderer.proj_canon(float(tx0) - origin_e_m, float(ty0 + cs) - origin_n_m, rot)
+				BuildingRenderer._push_quad(fog_batch, p0, p1, p2, p3, col)
+				cx = run_end
+		map._fog_mesh = BuildingRenderer.build_array_mesh(fog_batch.verts, fog_batch.cols)
+		map._fog_cache_sig = sig
+	if map._fog_mesh != null:
+		var zoom: float = float(map.zoom_level)
+		var xform := Transform2D(0.0, Vector2(zoom, zoom), 0.0, center_px - FloatingOrigin.meters_to_iso(map._rotate_local(cam_local)) * zoom)
+		RenderingServer.canvas_item_add_mesh(map.get_canvas_item(), map._fog_mesh.get_rid(), xform, Color.WHITE)
 
 
 static func draw_discovered_poi_badges(map: Node2D, vis_bounds: Rect2i) -> void:
 	var expl: Exploration = map.exploration if ("exploration" in map) else null
 	if expl == null:
 		return
+	var badges: Array[Dictionary] = []
 	for poi_var: Variant in expl.discovered_pois.values():
 		var poi := poi_var as Dictionary
 		var ptile: Vector2i = poi.get("tile", Vector2i.ZERO) as Vector2i
@@ -131,46 +144,62 @@ static func draw_discovered_poi_badges(map: Node2D, vis_bounds: Rect2i) -> void:
 		var tag := Exploration.get_poi_short_tag(role)
 		var col := Color("768684") if looted else Exploration.get_poi_color(role)
 		var lbl := "[%s%s]" % [tag, " OK" if looted else ""]
-		map.draw_rect(Rect2(pscr - Vector2(22.0, 12.0), Vector2(46.0 + (16.0 if looted else 0.0), 15.0)), Color(0.04, 0.06, 0.08, 0.84))
-		map.draw_string(map.font, pscr + Vector2(-18.0, 0.0), lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, col)
+		badges.append({"scr": pscr, "rect": Rect2(pscr - Vector2(22.0, 12.0), Vector2(46.0 + (16.0 if looted else 0.0), 15.0)), "lbl": lbl, "col": col})
+	for bd: Dictionary in badges:
+		map.draw_rect(bd["rect"] as Rect2, Color(0.04, 0.06, 0.08, 0.84))
+	for bd: Dictionary in badges:
+		map.draw_string(map.font, (bd["scr"] as Vector2) + Vector2(-18.0, 0.0), String(bd["lbl"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, bd["col"] as Color)
 
 
 static func draw_adapted_building_badges(map: Node2D, vis_bounds: Rect2i) -> void:
-	if map.sim == null or map.sim.streamer == null:
+	if map.sim == null or map.sim.streamer == null or map.sim.streamer.entity_deltas.is_empty():
 		return
+	var has_adapted := false
+	for d_var: Variant in map.sim.streamer.entity_deltas.values():
+		if d_var is Dictionary and String((d_var as Dictionary).get("adapted_badge", "")) != "":
+			has_adapted = true
+			break
+	if not has_adapted:
+		return
+	var floor_id: int = map.sim.player_pos.floor_id if map.sim.player_pos != null else 0
+	var min_cx := (vis_bounds.position.x - 4) >> 6
+	var max_cx := (vis_bounds.end.x + 4) >> 6
+	var min_cy := (vis_bounds.position.y - 4) >> 6
+	var max_cy := (vis_bounds.end.y + 4) >> 6
 	var drawn: Dictionary = {}
-	for cid_var: Variant in map.sim.streamer.loaded_chunks.keys():
-		var chunk: ChunkData = map.sim.streamer.loaded_chunks[cid_var] as ChunkData
-		if chunk == null:
-			continue
-		for ent: Dictionary in chunk.entities:
-			if ent.get("role", ent.get("kind", "")) != "building":
+	for cy in range(min_cy, max_cy + 1):
+		for cx in range(min_cx, max_cx + 1):
+			var chunk: ChunkData = map.sim.streamer.get_chunk(map.sim.region_id, cx, cy, floor_id)
+			if chunk == null:
 				continue
-			var eid := String(ent.get("entity_id", ""))
-			if eid == "" or drawn.has(eid):
-				continue
-			var delta: Dictionary = map.sim.streamer.get_entity_delta(eid)
-			var badge := String(delta.get("adapted_badge", ""))
-			if badge == "":
-				continue
-			var b: Variant = ent.get("bounds")
-			var center_t := Vector2i.ZERO
-			if b is Rect2i:
-				var r := b as Rect2i
-				center_t = r.position + r.size / 2
-			elif b is Array and (b as Array).size() == 4:
-				var a := b as Array
-				center_t = Vector2i((int(a[0]) + int(a[2])) / 2, (int(a[1]) + int(a[3])) / 2)
-			else:
-				continue
-			if not vis_bounds.has_point(center_t):
-				continue
-			drawn[eid] = true
-			var bpos := WorldPosition.from_meters(map.sim.region_id, float(center_t.x) + 0.5, float(center_t.y) + 0.5, 0)
-			var bscr: Vector2 = map._screen_pos(bpos) - Vector2(0.0, 46.0 * float(map.zoom_level))
-			var tw := float(badge.length() + 2) * 6.5
-			map.draw_rect(Rect2(bscr - Vector2(tw * 0.5, 12.0), Vector2(tw, 15.0)), Color(0.05, 0.12, 0.10, 0.90))
-			map.draw_string(map.font, bscr + Vector2(-tw * 0.5 + 4.0, 0.0), "[%s]" % badge, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("63e084"))
+			for ent: Dictionary in chunk.entities:
+				if ent.get("role", ent.get("kind", "")) != "building":
+					continue
+				var eid := String(ent.get("entity_id", ""))
+				if eid == "" or drawn.has(eid):
+					continue
+				var delta: Dictionary = map.sim.streamer.get_entity_delta(eid)
+				var badge := String(delta.get("adapted_badge", ""))
+				if badge == "":
+					continue
+				var b: Variant = ent.get("bounds")
+				var center_t := Vector2i.ZERO
+				if b is Rect2i:
+					var r := b as Rect2i
+					center_t = r.position + r.size / 2
+				elif b is Array and (b as Array).size() == 4:
+					var a := b as Array
+					center_t = Vector2i((int(a[0]) + int(a[2])) / 2, (int(a[1]) + int(a[3])) / 2)
+				else:
+					continue
+				if not vis_bounds.has_point(center_t):
+					continue
+				drawn[eid] = true
+				var bpos := WorldPosition.from_meters(map.sim.region_id, float(center_t.x) + 0.5, float(center_t.y) + 0.5, 0)
+				var bscr: Vector2 = map._screen_pos(bpos) - Vector2(0.0, 46.0 * float(map.zoom_level))
+				var tw := float(badge.length() + 2) * 6.5
+				map.draw_rect(Rect2(bscr - Vector2(tw * 0.5, 12.0), Vector2(tw, 15.0)), Color(0.05, 0.12, 0.10, 0.90))
+				map.draw_string(map.font, bscr + Vector2(-tw * 0.5 + 4.0, 0.0), "[%s]" % badge, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("63e084"))
 
 
 static func draw_direct_vision_and_noise(

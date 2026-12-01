@@ -43,8 +43,10 @@ var _city_hubs_m: Array[Dictionary] = []
 
 var _blocks: Dictionary = {}
 var _blocks_mutex := Mutex.new()
+var _vectors_load_mutex := Mutex.new()
 var _coast_cache: Dictionary = {}
 var _coast_mutex := Mutex.new()
+var _coast_load_mutex := Mutex.new()
 
 
 func _init() -> void:
@@ -169,12 +171,22 @@ func _get_coast_mask(bx: int, by: int) -> PackedByteArray:
 		return hit
 	_coast_mutex.unlock()
 
+	_coast_load_mutex.lock()
+	_coast_mutex.lock()
+	if _coast_cache.has(key):
+		var hit2: PackedByteArray = _coast_cache[key]
+		_coast_mutex.unlock()
+		_coast_load_mutex.unlock()
+		return hit2
+	_coast_mutex.unlock()
+
 	var loaded := _read_coast_mask_from_bin(bx, by)
 	_coast_mutex.lock()
 	if _coast_cache.size() >= 128:
 		_coast_cache.erase(_coast_cache.keys()[0])
 	_coast_cache[key] = loaded
 	_coast_mutex.unlock()
+	_coast_load_mutex.unlock()
 	return loaded
 
 
@@ -452,12 +464,22 @@ func _get_vectors(cell: Vector2i) -> Dictionary:
 		return hit
 	_blocks_mutex.unlock()
 
+	_vectors_load_mutex.lock()
+	_blocks_mutex.lock()
+	if _blocks.has(cell):
+		var hit2: Dictionary = _blocks[cell]
+		_blocks_mutex.unlock()
+		_vectors_load_mutex.unlock()
+		return hit2
+	_blocks_mutex.unlock()
+
 	var block := _load_vectors(cell)
 	_blocks_mutex.lock()
 	if _blocks.size() >= 32:
 		_blocks.erase(_blocks.keys()[0])
 	_blocks[cell] = block
 	_blocks_mutex.unlock()
+	_vectors_load_mutex.unlock()
 	return block
 
 

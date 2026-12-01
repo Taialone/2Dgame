@@ -77,6 +77,8 @@ var exploration := Exploration.new()
 var progression := ProgressionScript.new()
 var _fog_refresh_accum: float = 0.0
 var _explored_for_survivor_accum: int = 0
+var _pending_newly_explored: int = 0
+var _frame_unrescued_survivors: Array[Dictionary] = []
 var active_indoor_buildings: Array[Dictionary] = []
 var tactical_paused := false
 var colony_alert_active := false
@@ -102,6 +104,16 @@ var world_obj_layer := Node2D.new()
 var chunk_render_cache: Dictionary = {} # cid -> {ground_rid, obj_rid, rot, rev, occluders, roofs}
 var chunk_cache_rev: int = 0
 var terrain_cache_key: Array = []
+var _roof_cache_sig: Array = []
+var _roof_mesh_visible: ArrayMesh = null
+var _roof_mesh_explored: ArrayMesh = null
+var _roof_mesh_unexplored: ArrayMesh = null
+var _roof_mesh_occluded: ArrayMesh = null
+var _roof_cached_occ_count: int = 0
+var _fog_cache_sig: Array = []
+var _fog_mesh: ArrayMesh = null
+var _hud_prov_chunk_id: String = ""
+var _hud_prov_name: String = ""
 var cached_camera_local := Vector2.ZERO
 var obj_pos := PackedVector2Array()
 var obj_col_idx := PackedInt32Array()
@@ -198,6 +210,16 @@ func _clear_chunk_render_cache() -> void:
 		if entry.has("obj_rid"):
 			RenderingServer.free_rid(entry["obj_rid"] as RID)
 	chunk_render_cache.clear()
+	_roof_cache_sig.clear()
+	_roof_mesh_visible = null
+	_roof_mesh_explored = null
+	_roof_mesh_unexplored = null
+	_roof_mesh_occluded = null
+	_roof_cached_occ_count = 0
+	_fog_cache_sig.clear()
+	_fog_mesh = null
+	_hud_prov_chunk_id = ""
+	_hud_prov_name = ""
 
 
 func _preload_actor_textures() -> void:
@@ -261,6 +283,8 @@ func _load_world_mode(national_mode: bool) -> void:
 	exploration.clear()
 	_fog_refresh_accum = 0.0
 	_explored_for_survivor_accum = 0
+	_pending_newly_explored = 0
+	_frame_unrescued_survivors.clear()
 	progression = ProgressionScript.new()
 	last_renown_day = storyteller.survival_days
 	colony_hud.active_category = ColonyHud.ArchitectCategory.NONE
@@ -289,6 +313,24 @@ func _load_world_mode(national_mode: bool) -> void:
 
 func _invalidate_terrain_cache() -> void:
 	chunk_cache_rev += 1
+	terrain_cache_key.clear()
+	minimap.mark_dirty()
+	queue_redraw()
+
+
+func _invalidate_chunk_cache(cid: String) -> void:
+	if chunk_render_cache.has(cid):
+		(chunk_render_cache[cid] as Dictionary)["rev"] = -1
+	var parts := cid.split(":")
+	if parts.size() == 4:
+		var reg := parts[0]
+		var cx := int(parts[1])
+		var cy := int(parts[2])
+		var fid := int(parts[3])
+		for d: Vector2i in [Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT]:
+			var ncid := "%s:%d:%d:%d" % [reg, cx + d.x, cy + d.y, fid]
+			if chunk_render_cache.has(ncid):
+				(chunk_render_cache[ncid] as Dictionary)["rev"] = -1
 	terrain_cache_key.clear()
 	minimap.mark_dirty()
 	queue_redraw()
@@ -657,9 +699,10 @@ func _process(delta: float) -> void:
 				for cid: String in reloaded_cids:
 					if stream.loaded_chunks.has(cid):
 						ChunkColliderBuilder.rebuild_chunk_collider_and_nav(sim, stream.loaded_chunks[cid].key, physics_root, chunk_bodies)
+						_invalidate_chunk_cache(cid)
 						any_reloaded = true
 			if any_reloaded:
-				terrain_cache_key = []
+				terrain_cache_key.clear()
 				queue_redraw()
 	_step_smooth_zoom(delta)
 	if window_focused and not admin_dialog.visible and not work_menu.visible and not leader_dialog.visible:
@@ -712,7 +755,8 @@ func _process(delta: float) -> void:
 		_fog_refresh_accum += dt
 		if _fog_refresh_accum >= 0.2:
 			_fog_refresh_accum = 0.0
-			var newly_exp: int = exploration.refresh_visibility(sim, colonists)
+			var newly_exp: int = _pending_newly_explored
+			_pending_newly_explored = 0
 			if elapsed > 1.0 and newly_exp > 0:
 				check_exploration_survivor_offer(newly_exp)
 			progression.evaluate(self)
@@ -897,6 +941,9 @@ func _pan_camera(meters: Vector2) -> void:
 
 
 func _focus_camera(pos: WorldPosition) -> void:
+	if camera_focus_world_pos != null and sim != null and sim.streamer is AsyncChunkStreamer:
+		if camera_focus_world_pos.to_chunk_key().chebyshev_distance(pos.to_chunk_key()) > 4:
+			(sim.streamer as AsyncChunkStreamer).invalidate_generation()
 	terrain_cache_key.clear()
 	queue_redraw()
 	camera_focus_world_pos = pos.duplicate_pos()
@@ -970,7 +1017,7 @@ func _step_colonist(dt: float) -> void:
 	for c_r: ColonistPawn in colonists:
 		if c_r != null and c_r.has_meta("recon_target_tile"):
 			Exploration.step_scout_recon_continuation(self, c_r)
-	exploration.refresh_visibility(sim, colonists)
+	_pending_newly_explored += exploration.refresh_visibility(sim, colonists)
 
 
 func _step_single_colonist(c_pawn: ColonistPawn, dt: float) -> void:

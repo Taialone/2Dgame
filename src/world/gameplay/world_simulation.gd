@@ -451,12 +451,28 @@ func save_state_dict(zones_mgr: ZoneManager = null) -> Dictionary:
 	}
 
 
-func load_state_dict(data: Dictionary, zones_mgr: ZoneManager = null) -> void:
+func load_state_dict(data: Dictionary, zones_mgr: ZoneManager = null, defer_reload: bool = false) -> void:
 	player_pos = WorldPosition.from_dict(data.get("player_pos", {}))
 	region_id = player_pos.region_id
 	streamer.entity_deltas = Dictionary(data.get("entity_deltas", {})).duplicate(true)
-	streamer.tile_overrides = Dictionary(data.get("tile_overrides", {})).duplicate(true)
-	streamer.cleared_trees = Dictionary(data.get("cleared_trees", {})).duplicate(true)
+	streamer.tile_overrides.clear()
+	var raw_to := Dictionary(data.get("tile_overrides", {}))
+	for cid_raw in raw_to.keys():
+		var bucket_in := raw_to[cid_raw] as Dictionary
+		var bucket_out: Dictionary = {}
+		if bucket_in != null:
+			for lk in bucket_in.keys():
+				bucket_out[int(lk)] = int(bucket_in[lk])
+		streamer.tile_overrides[String(cid_raw)] = bucket_out
+	streamer.cleared_trees.clear()
+	var raw_ct := Dictionary(data.get("cleared_trees", {}))
+	for cid_raw in raw_ct.keys():
+		var bucket_in := raw_ct[cid_raw] as Dictionary
+		var bucket_out: Dictionary = {}
+		if bucket_in != null:
+			for lk in bucket_in.keys():
+				bucket_out[int(lk)] = bool(bucket_in[lk])
+		streamer.cleared_trees[String(cid_raw)] = bucket_out
 	streamer.built_doors = Dictionary(data.get("built_doors", {})).duplicate(true)
 	streamer.dynamic_survivors = Dictionary(data.get("dynamic_survivors", {})).duplicate(true)
 	streamer.placed_structures.clear()
@@ -487,4 +503,9 @@ func load_state_dict(data: Dictionary, zones_mgr: ZoneManager = null) -> void:
 		zones_mgr.from_dict(data["zones"] as Dictionary)
 	var ck := player_pos.to_chunk_key()
 	floating_origin = FloatingOrigin.new(ck.origin_east_mm(), ck.origin_north_mm())
-	reload_chunks_from_disk_fixture()
+	if defer_reload:
+		streamer.force_unload_all()
+		if streamer is AsyncChunkStreamer:
+			(streamer as AsyncChunkStreamer).invalidate_generation()
+	else:
+		reload_chunks_from_disk_fixture()

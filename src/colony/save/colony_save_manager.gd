@@ -85,11 +85,12 @@ static func apply_state(map: Node2D, data: Dictionary) -> Dictionary:
 	var want_nat := bool(wm.get("use_national_map", map.use_national_map))
 	if map.sim == null or bool(map.use_national_map) != want_nat:
 		map._load_world_mode(want_nat)
-	map._clear_all_physics_bodies()
 	if map.sim.streamer is AsyncChunkStreamer:
 		(map.sim.streamer as AsyncChunkStreamer).wait_for_all_pending()
+	map._clear_all_physics_bodies()
+	map._clear_chunk_render_cache()
 
-	map.sim.load_state_dict(data["sim"] as Dictionary, map.zones)
+	map.sim.load_state_dict(data["sim"] as Dictionary, map.zones, true)
 	map.sim.zones_ref = map.zones
 
 	map.colonists.clear()
@@ -166,24 +167,32 @@ static func apply_state(map: Node2D, data: Dictionary) -> Dictionary:
 		map.camera_focus_world_pos = WorldPosition.from_dict(cam_dict)
 	elif map.pawn != null:
 		map.camera_focus_world_pos = map.pawn.pos.duplicate_pos()
+	if map.camera_focus_world_pos != null:
+		var cam_ck: ChunkKey = map.camera_focus_world_pos.to_chunk_key()
+		map.sim.floating_origin = FloatingOrigin.new(cam_ck.origin_east_mm(), cam_ck.origin_north_mm())
 	var safe_dict := sess.get("safe_spawn_pos", {}) as Dictionary
 	if not safe_dict.is_empty():
 		map.safe_spawn_pos = WorldPosition.from_dict(safe_dict)
 	elif map.pawn != null:
 		map.safe_spawn_pos = map.pawn.pos.duplicate_pos()
 
-	map.room_detector.clear()
-	for st_raw: Variant in map.sim.streamer.placed_structures.values():
-		var st := st_raw as Dictionary
-		if bool(st.get("encloses_room", false)):
-			var st_tile := Vector2i(int(st.get("tile_x", 0)), int(st.get("tile_y", 0)))
-			if not map.room_detector.has_roof_at(st_tile):
-				map.room_detector.recompute_rooms_around(map.sim, st_tile, int(st.get("floor_id", 0)))
-
 	map._refresh_window()
 	if map.sim.streamer is AsyncChunkStreamer:
 		(map.sim.streamer as AsyncChunkStreamer).wait_for_all_pending()
 	map._sync_physics_bodies_for_loaded_chunks()
+
+	map.room_detector.clear()
+	var room_buckets: Dictionary = {}
+	for st_raw: Variant in map.sim.streamer.placed_structures.values():
+		var st := st_raw as Dictionary
+		if bool(st.get("encloses_room", false)):
+			var st_tile := Vector2i(int(st.get("tile_x", 0)), int(st.get("tile_y", 0)))
+			var st_floor := int(st.get("floor_id", 0))
+			var bkey := Vector3i(floori(float(st_tile.x) / 24.0), floori(float(st_tile.y) / 24.0), st_floor)
+			if not room_buckets.has(bkey):
+				room_buckets[bkey] = true
+				map.room_detector.recompute_rooms_around(map.sim, st_tile, st_floor)
+
 	map._sync_all_indoor_buildings()
 	map.exploration.refresh_visibility(map.sim, map.colonists)
 	map._invalidate_terrain_cache()

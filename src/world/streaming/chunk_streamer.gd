@@ -319,8 +319,9 @@ func find_entities_near(pos: WorldPosition, max_dist_m: float) -> Array[Dictiona
 	return results
 
 
-func _apply_deltas_to_chunk(chunk: ChunkData) -> void:
+func _apply_deltas_to_chunk(chunk: ChunkData) -> bool:
 	var cid := chunk.key.to_id()
+	var tiles_changed := false
 	if built_doors.has(cid):
 		for d in built_doors[cid]:
 			var dent := (d as Dictionary).duplicate(true)
@@ -346,6 +347,8 @@ func _apply_deltas_to_chunk(chunk: ChunkData) -> void:
 
 	if tile_overrides.has(cid):
 		var bucket: Dictionary = tile_overrides[cid]
+		if not bucket.is_empty():
+			tiles_changed = true
 		for lidx in bucket.keys():
 			var idx := int(lidx)
 			var lx := idx % ChunkData.SIZE
@@ -356,10 +359,13 @@ func _apply_deltas_to_chunk(chunk: ChunkData) -> void:
 	for ent in chunk.entities:
 		var eid := String(ent.get("entity_id", ""))
 		if eid != "" and entity_deltas.has(eid):
-			_apply_single_entity_delta_to_chunk(chunk, eid, entity_deltas[eid])
+			if _apply_single_entity_delta_to_chunk(chunk, eid, entity_deltas[eid]):
+				tiles_changed = true
+	return tiles_changed
 
 
-func _apply_single_entity_delta_to_chunk(chunk: ChunkData, entity_id: String, delta: Dictionary) -> void:
+func _apply_single_entity_delta_to_chunk(chunk: ChunkData, entity_id: String, delta: Dictionary) -> bool:
+	var changed := false
 	for ent in chunk.entities:
 		if String(ent.get("entity_id", "")) != entity_id:
 			continue
@@ -370,3 +376,5 @@ func _apply_single_entity_delta_to_chunk(chunk: ChunkData, entity_id: String, de
 			var ly := int(WorldPosition.floor_divmod(ty, ChunkData.SIZE)["r"])
 			var is_open := bool(delta["open"])
 			chunk.set_tile(lx, ly, ChunkData.TileType.DOOR_OPEN if is_open else ChunkData.TileType.DOOR_CLOSED)
+			changed = true
+	return changed

@@ -11,6 +11,7 @@ const StrategicMapRenderer = preload("res://src/world/render/world_strategic_map
 const Exploration = preload("res://src/colony/director/colony_exploration.gd")
 const Templates = preload("res://src/colony/building/building_templates.gd")
 const BuildingRenderer = preload("res://src/world/render/world_building_renderer.gd")
+const CountryStyle = preload("res://src/world/render/country_building_style.gd")
 const OverlayRenderer = preload("res://src/world/render/world_overlay_renderer.gd")
 const SCENERY_HEIGHT := 256.0
 const CELL_W := 64.0
@@ -546,6 +547,7 @@ static func _bake_chunk_gpu_cache(map: Node2D, chunk: ChunkData, rot: int, rev: 
 	var cid_k := "%s:%d:%d:%d" % [map.sim.region_id, chunk.key.cx, chunk.key.cy, floor_id]
 	var c_structs: Dictionary = map.sim.streamer.chunk_structures.get(cid_k, {}) as Dictionary
 	var c_overrides: Dictionary = map.sim.streamer.tile_overrides.get(cid_k, {}) as Dictionary
+	var c_cleared: Dictionary = map.sim.streamer.cleared_trees.get(cid_k, {}) as Dictionary
 	var bytes: PackedByteArray = chunk.tiles
 	var tile_size := Vector2(CELL_W, CELL_H)
 	var offset_anchor := Vector2(32.0, DIAMOND_ANCHOR_Y)
@@ -555,12 +557,23 @@ static func _bake_chunk_gpu_cache(map: Node2D, chunk: ChunkData, rot: int, rev: 
 	var ground_colony_rects: Array[Rect2] = []
 	var ground_detail_batch := BuildingRenderer.new_batch()
 	var wall_batch := BuildingRenderer.new_batch()
+	var style_id := CountryStyle.resolve_country_code(chunk.source_id)
+	var b_footprints: Array[Dictionary] = []
+	for entity: Dictionary in chunk.entities:
+		if String(entity.get("kind", entity.get("role", ""))) == "building" and entity.has("bounds"):
+			var b_rect: Rect2 = entity["bounds"]
+			var b_meta: Dictionary = entity.get("meta", {}) as Dictionary
+			b_footprints.append({
+				"rect": Rect2i(roundi(b_rect.position.x), roundi(b_rect.position.y), roundi(b_rect.size.x), roundi(b_rect.size.y)),
+				"seed": absi(roundi(b_rect.position.x) * 73856093 ^ roundi(b_rect.position.y) * 19349663),
+				"arch": String(b_meta.get("archetype", "")),
+			})
 	var obj_colony_draws: Array[Dictionary] = []
 	var obj_extra_draws: Array[Dictionary] = []
-	var obj_prop_draws: Array[Dictionary] = []
 	var obj_atlas_draws: Array[Dictionary] = []
 	var obj_scenery_draws: Array[Dictionary] = []
 	var occluders: Dictionary = {}
+	var has_water := false
 
 	# Neighbor chunks for fast chunk-boundary wall connection
 	var grid_chunks: Array[PackedByteArray] = []
@@ -613,9 +626,9 @@ static func _bake_chunk_gpu_cache(map: Node2D, chunk: ChunkData, rot: int, rev: 
 					var wmask := _wall_mask_from_grid(grid_chunks, chunk.key.cx - 1, chunk.key.cx + 1, chunk.key.cy - 1, chunk.key.cy + 1, 3, tx, ty)
 					var is_door := (sid == "wood_door" or sid == "gate")
 					if is_door:
-						BuildingRenderer.append_connected_door_tile(wall_batch, float(lx), float(ly), t == ChunkData.TileType.DOOR_OPEN, sid, wmask, rot, 1.0)
+						BuildingRenderer.append_connected_door_tile(wall_batch, float(lx), float(ly), t == ChunkData.TileType.DOOR_OPEN, sid, wmask, rot, 1.0, style_id)
 					else:
-						BuildingRenderer.append_connected_wall_tile(wall_batch, float(lx), float(ly), tx, ty, sid, wmask, rot, 1.0)
+						BuildingRenderer.append_connected_wall_tile(wall_batch, float(lx), float(ly), tx, ty, sid, wmask, rot, 1.0, style_id)
 					occluders[Vector2i(tx, ty)] = {
 						"tx": tx, "ty": ty, "lx": lx, "ly": ly,
 						"kind": "door" if is_door else "wall",
@@ -629,18 +642,22 @@ static func _bake_chunk_gpu_cache(map: Node2D, chunk: ChunkData, rot: int, rev: 
 
 			var tree_here := false
 			var stump_here := false
+			var tile_h := (tx * 374761393 + ty * 668265263) & 0x7FFFFFFF
+			tile_h = ((tile_h ^ (tile_h >> 13)) * 1274126177) & 0x7FFFFFFF
+			tile_h = tile_h ^ (tile_h >> 16)
 			match t:
 				ChunkData.TileType.GRASS:
-					g_idx = map._tile_hash(tx, ty) % 4
-					if map._has_tree_prop(tx, ty, t):
-						if map.sim.streamer.is_tree_cleared(map.sim.region_id, tx, ty, floor_id):
+					g_idx = tile_h % 4
+					if (tile_h % 97) == 0 or (tile_h % 31) == 0:
+						if c_cleared.has(local_idx):
 							stump_here = true
 						else:
 							tree_here = true
 				ChunkData.TileType.ROAD:
-					g_idx = 5 if (map._tile_hash(tx, ty) % 7 == 0) else 4
+					g_idx = 5 if (tile_h % 7 == 0) else 4
 				ChunkData.TileType.WATER:
 					g_idx = 6
+					has_water = true
 				ChunkData.TileType.BRIDGE:
 					g_idx = 7
 
@@ -649,7 +666,7 @@ static func _bake_chunk_gpu_cache(map: Node2D, chunk: ChunkData, rot: int, rev: 
 			else:
 				ground_atlas_rects.append(dst)
 				ground_atlas_src.append(GROUND_RECTS[g_idx])
-				if t == ChunkData.TileType.GRASS and not tree_here and not stump_here and (map._tile_hash(tx, ty) % 13) == 0:
+				if t == ChunkData.TileType.GRASS and not tree_here and not stump_here and (tile_h % 13) == 0:
 					ground_atlas_rects.append(dst)
 					ground_atlas_src.append(OBJ_RECTS[7])
 				elif t == ChunkData.TileType.ROAD:
@@ -658,7 +675,7 @@ static func _bake_chunk_gpu_cache(map: Node2D, chunk: ChunkData, rot: int, rev: 
 					_append_water_shore_batched(ground_detail_batch, grid_chunks, chunk.key.cx - 1, chunk.key.cx + 1, chunk.key.cy - 1, chunk.key.cy + 1, 3, float(lx), float(ly), tx, ty, rot)
 
 			if tree_here:
-				var species: int = (map._tile_hash(tx, ty) >> 8) % 3
+				var species: int = (tile_h >> 8) % 3
 				if species > 0:
 					var tw := CELL_W * TREE_SCENERY_SCALE
 					var th := SCENERY_HEIGHT * TREE_SCENERY_SCALE
@@ -675,10 +692,18 @@ static func _bake_chunk_gpu_cache(map: Node2D, chunk: ChunkData, rot: int, rev: 
 			elif t == ChunkData.TileType.WALL or t == ChunkData.TileType.DOOR_CLOSED or t == ChunkData.TileType.DOOR_OPEN:
 				var wmask := _wall_mask_from_grid(grid_chunks, chunk.key.cx - 1, chunk.key.cx + 1, chunk.key.cy - 1, chunk.key.cy + 1, 3, tx, ty)
 				if t == ChunkData.TileType.WALL:
-					BuildingRenderer.append_connected_wall_tile(wall_batch, float(lx), float(ly), tx, ty, "", wmask, rot, 1.0)
+					var b_seed := -1
+					var b_arch := ""
+					var tp := Vector2i(tx, ty)
+					for fp: Dictionary in b_footprints:
+						if (fp["rect"] as Rect2i).has_point(tp):
+							b_seed = int(fp["seed"])
+							b_arch = String(fp["arch"])
+							break
+					BuildingRenderer.append_connected_wall_tile(wall_batch, float(lx), float(ly), tx, ty, "", wmask, rot, 1.0, style_id, b_seed, b_arch)
 					occluders[Vector2i(tx, ty)] = {"tx": tx, "ty": ty, "lx": lx, "ly": ly, "kind": "wall", "sid": "", "open": false, "mask": wmask}
 				else:
-					BuildingRenderer.append_connected_door_tile(wall_batch, float(lx), float(ly), t == ChunkData.TileType.DOOR_OPEN, "", wmask, rot, 1.0)
+					BuildingRenderer.append_connected_door_tile(wall_batch, float(lx), float(ly), t == ChunkData.TileType.DOOR_OPEN, "", wmask, rot, 1.0, style_id)
 					occluders[Vector2i(tx, ty)] = {"tx": tx, "ty": ty, "lx": lx, "ly": ly, "kind": "door", "sid": "", "open": t == ChunkData.TileType.DOOR_OPEN, "mask": wmask}
 			elif t == ChunkData.TileType.CRATE:
 				obj_atlas_draws.append({"dst": dst, "src": OBJ_RECTS[3]})
@@ -693,7 +718,7 @@ static func _bake_chunk_gpu_cache(map: Node2D, chunk: ChunkData, rot: int, rev: 
 			RenderingServer.canvas_item_add_texture_rect_region(ground_rid, gcr, col_rid, wf_src)
 	BuildingRenderer.flush_batch(ground_rid, true, ground_detail_batch)
 
-	BuildingRenderer.flush_batch(obj_rid, true, wall_batch)
+	BuildingRenderer.flush_batch(obj_rid, true, wall_batch, CountryStyle.get_atlas_rid(style_id))
 	if not obj_extra_draws.is_empty():
 		var ext_rid: RID = EXTRA_COLONY_ATLAS.get_rid()
 		for od_e: Dictionary in obj_extra_draws:
@@ -709,9 +734,9 @@ static func _bake_chunk_gpu_cache(map: Node2D, chunk: ChunkData, rot: int, rev: 
 		for od_s: Dictionary in obj_scenery_draws:
 			RenderingServer.canvas_item_add_texture_rect_region(obj_rid, od_s["dst"], scen_rid, od_s["src"])
 
-	var prop_rid: RID = INTERIOR_PROPS_ATLAS.get_rid()
-	var ext_rid2: RID = EXTRA_COLONY_ATLAS.get_rid()
-	var col_rid3: RID = map.colony_atlas_tex.get_rid() if map.colony_atlas_tex != null else RID()
+	var furn_prop_draws: Array[Dictionary] = []
+	var furn_extra_draws: Array[Dictionary] = []
+	var furn_colony_draws: Array[Dictionary] = []
 	var roofs: Array[Dictionary] = []
 	for entity: Dictionary in chunk.entities:
 		if String(entity.get("kind", "")) == "furniture":
@@ -724,11 +749,11 @@ static func _bake_chunk_gpu_cache(map: Node2D, chunk: ChunkData, rot: int, rev: 
 					var f_dst := Rect2(f_pos, tile_size)
 					var pid := String(entity.get("prop_id", "table"))
 					if INTERIOR_PROP_RECTS.has(pid):
-						RenderingServer.canvas_item_add_texture_rect_region(obj_rid, f_dst, prop_rid, INTERIOR_PROP_RECTS[pid])
+						furn_prop_draws.append({"dst": f_dst, "src": INTERIOR_PROP_RECTS[pid]})
 					elif EXTRA_COLONY_RECTS.has(pid):
-						RenderingServer.canvas_item_add_texture_rect_region(obj_rid, f_dst, ext_rid2, EXTRA_COLONY_RECTS[pid])
-					elif COLONY_RECTS.has(pid) and col_rid3.is_valid():
-						RenderingServer.canvas_item_add_texture_rect_region(obj_rid, f_dst, col_rid3, COLONY_RECTS[pid])
+						furn_extra_draws.append({"dst": f_dst, "src": EXTRA_COLONY_RECTS[pid]})
+					elif COLONY_RECTS.has(pid) and map.colony_atlas_tex != null:
+						furn_colony_draws.append({"dst": f_dst, "src": COLONY_RECTS[pid]})
 			continue
 		if entity.get("role", entity.get("kind", "")) != "building":
 			continue
@@ -756,22 +781,56 @@ static func _bake_chunk_gpu_cache(map: Node2D, chunk: ChunkData, rot: int, rev: 
 			levels = clampi(floori(min_dim / 7.0) + 1 + (h_b % 2), 1, max_lv)
 		var style_seed := absi(roundi(rect.position.x) * 73856093 ^ roundi(rect.position.y) * 19349663)
 		var key: String = String(entity.get("id", "%d:%d:%d:%d" % [roundi(rect.position.x), roundi(rect.position.y), roundi(rect.size.x), roundi(rect.size.y)]))
+		var clamped_lv := clampi(levels, 1, 3)
+		var arch := String(meta.get("archetype", ""))
+		var f_style := String(meta.get("roof_style", ""))
+		var sub_rects: Array = meta.get("roof_rects", []) as Array
+		var rb := BuildingRenderer.new_batch()
+		if sub_rects.is_empty():
+			var local_r := Rect2i(roundi(rect.position.x) - base_tx, roundi(rect.position.y) - base_ty, roundi(rect.size.x), roundi(rect.size.y))
+			BuildingRenderer.append_vietnamese_house_roof(rb, null, local_r, clamped_lv, style_seed, false, Vector2.ZERO, Vector2.ZERO, 0.0, 0.0, 1.0, 1.0, f_style, 1.0, arch, rot, style_id)
+		else:
+			for sr_raw: Variant in sub_rects:
+				if sr_raw is Rect2i:
+					var sr := sr_raw as Rect2i
+					var local_sr := Rect2i(sr.position.x - base_tx, sr.position.y - base_ty, sr.size.x, sr.size.y)
+					BuildingRenderer.append_vietnamese_house_roof(rb, null, local_sr, clamped_lv, style_seed, false, Vector2.ZERO, Vector2.ZERO, 0.0, 0.0, 1.0, 1.0, f_style, 1.0, arch, rot, style_id)
 		roofs.append({
 			"key": key,
 			"bounds": rect,
-			"roof_rects": meta.get("roof_rects", []),
-			"archetype": String(meta.get("archetype", "")),
-			"levels": clampi(levels, 1, 3),
+			"roof_rects": sub_rects,
+			"archetype": arch,
+			"levels": clamped_lv,
 			"style_seed": style_seed,
 			"is_player": false,
-			"forced_style": String(meta.get("roof_style", "")),
+			"forced_style": f_style,
+			"base_tx": base_tx,
+			"base_ty": base_ty,
+			"verts": rb.verts,
+			"cols": rb.cols,
+			"uvs": rb.uvs,
 		})
 
+	if not furn_prop_draws.is_empty():
+		var prop_rid: RID = INTERIOR_PROPS_ATLAS.get_rid()
+		for fd_p: Dictionary in furn_prop_draws:
+			RenderingServer.canvas_item_add_texture_rect_region(obj_rid, fd_p["dst"], prop_rid, fd_p["src"])
+	if not furn_extra_draws.is_empty():
+		var ext_rid2: RID = EXTRA_COLONY_ATLAS.get_rid()
+		for fd_e: Dictionary in furn_extra_draws:
+			RenderingServer.canvas_item_add_texture_rect_region(obj_rid, fd_e["dst"], ext_rid2, fd_e["src"])
+	if map.colony_atlas_tex != null and not furn_colony_draws.is_empty():
+		var col_rid3: RID = map.colony_atlas_tex.get_rid()
+		for fd_c: Dictionary in furn_colony_draws:
+			RenderingServer.canvas_item_add_texture_rect_region(obj_rid, fd_c["dst"], col_rid3, fd_c["src"])
+
 	var new_entry := {
+		"cid": cid,
 		"ground_rid": ground_rid,
 		"obj_rid": obj_rid,
 		"rot": rot,
 		"rev": rev,
+		"has_water": has_water,
 		"occluders": occluders,
 		"roofs": roofs,
 	}
@@ -824,10 +883,10 @@ static func draw_isometric_atlas(
 				RenderingServer.canvas_item_set_visible(hide_e["obj_rid"] as RID, false)
 
 	var vis_bounds := compute_visible_tile_bounds(map, vp)
-	var min_cx: int = (vis_bounds.position.x >> 6) - 1
-	var max_cx: int = (vis_bounds.end.x >> 6) + 1
-	var min_cy: int = (vis_bounds.position.y >> 6) - 1
-	var max_cy: int = (vis_bounds.end.y >> 6) + 1
+	var min_cx: int = (vis_bounds.position.x - 4) >> 6
+	var max_cx: int = (vis_bounds.end.x + 4) >> 6
+	var min_cy: int = (vis_bounds.position.y - 4) >> 6
+	var max_cy: int = (vis_bounds.end.y + 4) >> 6
 
 	var vis_chunks: Array[Dictionary] = []
 	for cy in range(min_cy, max_cy + 1):
@@ -840,13 +899,22 @@ static func draw_isometric_atlas(
 	vis_chunks.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["d"]) < float(b["d"]))
 
 	var visible_entries: Array[Dictionary] = []
+	var can_defer_bake: bool = (map.get_tree() != null and map.get_tree().current_scene == map and not map.chunk_render_cache.is_empty())
+	var baked_this_frame := 0
+	var bake_t0 := Time.get_ticks_usec()
 	for d_idx in vis_chunks.size():
 		var vc: Dictionary = vis_chunks[d_idx]
 		var ch := vc["chunk"] as ChunkData
 		var cid: String = ch.key.to_id()
 		var entry: Dictionary = map.chunk_render_cache.get(cid, {}) as Dictionary
 		if entry.is_empty() or int(entry.get("rot", -1)) != rot or int(entry.get("rev", -1)) != map.chunk_cache_rev:
-			entry = _bake_chunk_gpu_cache(map, ch, rot, map.chunk_cache_rev)
+			if can_defer_bake and baked_this_frame >= 1 and (Time.get_ticks_usec() - bake_t0) >= 6000:
+				map.queue_redraw()
+				if entry.is_empty():
+					continue
+			else:
+				entry = _bake_chunk_gpu_cache(map, ch, rot, map.chunk_cache_rev)
+				baked_this_frame += 1
 		visible_entries.append(entry)
 		var chunk_local_m := Vector2(float(int(vc["cx"]) * ChunkData.SIZE) - origin_e_m, float(int(vc["cy"]) * ChunkData.SIZE) - origin_n_m) - cam_local
 		var xform := Transform2D(0.0, FloatingOrigin.meters_to_iso(map._rotate_local(chunk_local_m)))
@@ -864,16 +932,36 @@ static func draw_isometric_atlas(
 	var need_cutaway_check: bool = map.roof_mode == map.RoofMode.AUTO and (not map.active_indoor_buildings.is_empty() or not map.active_indoor_building.is_empty())
 
 	if map.zoom_level >= 0.65:
-		var phase := int(map.elapsed * 2.0) & 1
-		var step_w := 2
-		for wy in range(vis_bounds.position.y, vis_bounds.end.y, step_w):
-			for wx in range(vis_bounds.position.x + ((wy & 1) ^ phase), vis_bounds.end.x, step_w):
-				if ((wx + wy + phase) % 3) != 0:
+		var any_water := false
+		for ve: Dictionary in visible_entries:
+			if bool(ve.get("has_water", false)):
+				any_water = true
+				break
+		if any_water:
+			var phase := int(map.elapsed * 2.0) & 1
+			var step_w := 2
+			for vc_w: Dictionary in vis_chunks:
+				var ch_w := vc_w["chunk"] as ChunkData
+				var ce_w := map.chunk_render_cache.get(ch_w.key.to_id(), {}) as Dictionary
+				if not bool(ce_w.get("has_water", false)):
 					continue
-				var wt: int = map.sim.streamer.get_tile_at(map.sim.region_id, wx, wy, floor_id)
-				if wt == ChunkData.TileType.WATER:
-					var wpos: Vector2 = map._screen_pos(WorldPosition.from_meters(map.sim.region_id, float(wx) + 0.5, float(wy) + 0.5, floor_id))
-					map.draw_texture_rect_region(map.atlas_tex, Rect2(wpos - Vector2(32.0, DIAMOND_ANCHOR_Y) * zoom, size_px), GROUND_RECTS[9], Color(1.0, 1.0, 1.0, 0.55))
+				var b_tx := ch_w.key.cx * ChunkData.SIZE
+				var b_ty := ch_w.key.cy * ChunkData.SIZE
+				var x0 := maxi(vis_bounds.position.x, b_tx)
+				var x1 := mini(vis_bounds.end.x - 1, b_tx + ChunkData.SIZE - 1)
+				var y0 := maxi(vis_bounds.position.y, b_ty)
+				var y1 := mini(vis_bounds.end.y - 1, b_ty + ChunkData.SIZE - 1)
+				if x0 > x1 or y0 > y1:
+					continue
+				var w_bytes := ch_w.tiles
+				for wy in range(y0 + (y0 & 1), y1 + 1, step_w):
+					var row_off := (wy & 63) << 6
+					for wx in range(x0 + (((x0 ^ wy ^ phase) & 1)), x1 + 1, step_w):
+						if ((wx + wy + phase) % 3) != 0:
+							continue
+						if w_bytes[row_off | (wx & 63)] == ChunkData.TileType.WATER:
+							var wpos: Vector2 = map._screen_pos(WorldPosition.from_meters(map.sim.region_id, float(wx) + 0.5, float(wy) + 0.5, floor_id))
+							map.draw_texture_rect_region(map.atlas_tex, Rect2(wpos - Vector2(32.0, DIAMOND_ANCHOR_Y) * zoom, size_px), GROUND_RECTS[9], Color(1.0, 1.0, 1.0, 0.55))
 
 	var actors: Array[Dictionary] = []
 	var pawn_occluders: Array[Dictionary] = []
@@ -911,7 +999,9 @@ static func draw_isometric_atlas(
 						"rect": Rect2(w_scr.x - wrx, w_scr.y - wh_up, wrx * 2.0, wh_up + 10.0 * zoom),
 					})
 	var expl: Exploration = map.exploration if ("exploration" in map) else null
-	for surv: Dictionary in map._collect_visible_unrescued_survivors():
+	var unrescued_surv: Array[Dictionary] = map._collect_visible_unrescued_survivors()
+	map._frame_unrescued_survivors = unrescued_surv
+	for surv: Dictionary in unrescued_surv:
 		var stile := Vector2i(int(surv["tile_x"]), int(surv["tile_y"]))
 		if expl != null and expl.enabled and expl.get_tile_fog_state(stile) == Exploration.FogState.UNEXPLORED:
 			continue
@@ -1039,7 +1129,7 @@ static func _tile_from_grid(chunk_grid: Array[PackedByteArray], min_cx: int, max
 	return bytes[((ty & 63) << 6) | (tx & 63)]
 
 
-static func _append_edge_band(batch: Dictionary, lx: float, ly: float, dir_idx: int, rot: int, inset_out: float, inset_in: float, col: Color) -> void:
+static func _append_edge_band(batch: BuildingRenderer.DrawBatch, lx: float, ly: float, dir_idx: int, rot: int, inset_out: float, inset_in: float, col: Color) -> void:
 	var x0 := lx
 	var y0 := ly
 	var x1 := lx + 1.0
@@ -1064,19 +1154,20 @@ static func _append_edge_band(batch: Dictionary, lx: float, ly: float, dir_idx: 
 	BuildingRenderer._push_quad(batch, p0, p1, p2, p3, col)
 
 
-static func _append_road_curbs_batched(batch: Dictionary, chunk_grid: Array[PackedByteArray], min_cx: int, max_cx: int, min_cy: int, max_cy: int, grid_w: int, lx: float, ly: float, tx: int, ty: int, rot: int) -> void:
-	var dirs: Array[Vector2i] = [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]
+const CARDINAL_DIRS: Array[Vector2i] = [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]
+
+
+static func _append_road_curbs_batched(batch: BuildingRenderer.DrawBatch, chunk_grid: Array[PackedByteArray], min_cx: int, max_cx: int, min_cy: int, max_cy: int, grid_w: int, lx: float, ly: float, tx: int, ty: int, rot: int) -> void:
 	for di in 4:
-		var nt := _tile_from_grid(chunk_grid, min_cx, max_cx, min_cy, max_cy, grid_w, tx + dirs[di].x, ty + dirs[di].y)
+		var nt := _tile_from_grid(chunk_grid, min_cx, max_cx, min_cy, max_cy, grid_w, tx + CARDINAL_DIRS[di].x, ty + CARDINAL_DIRS[di].y)
 		if nt >= 0 and nt != ChunkData.TileType.ROAD and nt != ChunkData.TileType.BRIDGE:
 			_append_edge_band(batch, lx, ly, di, rot, 0.0, 0.07, Color("151c20"))
 			_append_edge_band(batch, lx, ly, di, rot, 0.07, 0.16, Color("7d847d"))
 
 
-static func _append_water_shore_batched(batch: Dictionary, chunk_grid: Array[PackedByteArray], min_cx: int, max_cx: int, min_cy: int, max_cy: int, grid_w: int, lx: float, ly: float, tx: int, ty: int, rot: int) -> void:
-	var dirs: Array[Vector2i] = [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]
+static func _append_water_shore_batched(batch: BuildingRenderer.DrawBatch, chunk_grid: Array[PackedByteArray], min_cx: int, max_cx: int, min_cy: int, max_cy: int, grid_w: int, lx: float, ly: float, tx: int, ty: int, rot: int) -> void:
 	for di in 4:
-		var nt := _tile_from_grid(chunk_grid, min_cx, max_cx, min_cy, max_cy, grid_w, tx + dirs[di].x, ty + dirs[di].y)
+		var nt := _tile_from_grid(chunk_grid, min_cx, max_cx, min_cy, max_cy, grid_w, tx + CARDINAL_DIRS[di].x, ty + CARDINAL_DIRS[di].y)
 		if nt >= 0 and nt != ChunkData.TileType.WATER:
 			_append_edge_band(batch, lx, ly, di, rot, 0.0, 0.09, Color("4c4639"))
 			_append_edge_band(batch, lx, ly, di, rot, 0.09, 0.16, Color("6b9699"))
@@ -1186,20 +1277,76 @@ static func _draw_unified_roofs_detail(
 	pawn_occluders: Array[Dictionary],
 	visible_entries: Array[Dictionary] = []
 ) -> int:
-	var vis_f := Rect2(vis_bounds).grow(4.0)
+	var rot: int = int(map.camera_rotation) & 3
+	var zoom: float = float(map.zoom_level)
+	var xform := Transform2D(0.0, Vector2(zoom, zoom), 0.0, center_px - FloatingOrigin.meters_to_iso(map._rotate_local(cam_local)) * zoom)
+	var expl: Exploration = map.exploration if ("exploration" in map) else null
+	var has_fog: bool = expl != null and expl.enabled
+	var fog_rev: int = expl.fog_revision if expl != null else 0
+	var room_rev: int = map.room_detector.revision if map.room_detector != null else 0
+
+	var vis_cids: Array[String] = []
+	for ce: Dictionary in visible_entries:
+		vis_cids.append(String(ce.get("cid", "")))
+
+	var active_pawn_m: Array[Vector2] = []
+	var active_pawn_tiles: Array[Vector2i] = []
+	var canon_occluders: Array[Dictionary] = []
+	for cp: ColonistPawn in map.colonists:
+		if cp.on_expedition:
+			continue
+		var pm := Vector2(float(cp.pos.east_mm) * 0.001, float(cp.pos.north_mm) * 0.001)
+		active_pawn_m.append(pm)
+		active_pawn_tiles.append(Vector2i(floori(pm.x), floori(pm.y)))
+		if not cp.downed and not pawn_occluders.is_empty():
+			var c_local: Vector2 = map.sim.floating_origin.world_to_local_meters(cp.pos)
+			var c_rot: Vector2 = map._rotate_local(c_local)
+			var c_iso: Vector2 = FloatingOrigin.meters_to_iso(c_rot)
+			canon_occluders.append({
+				"d": c_rot.x - c_rot.y,
+				"rect": Rect2(c_iso - Vector2(34.0, 44.0), Vector2(68.0, 54.0)),
+			})
+	if active_pawn_m.is_empty():
+		var player_m := Vector2(float(map.sim.player_pos.east_mm) * 0.001, float(map.sim.player_pos.north_mm) * 0.001)
+		active_pawn_m.append(player_m)
+		active_pawn_tiles.append(Vector2i(floori(player_m.x), floori(player_m.y)))
+
+	var cutaway_keys: Array[String] = []
+	var occ_keys: Array[String] = []
 	var seen: Dictionary = {}
 	var buildings: Array[Dictionary] = []
+	var has_canon_occ := not canon_occluders.is_empty()
+
 	for ce: Dictionary in visible_entries:
 		for b_raw: Variant in ce.get("roofs", []):
 			var b := b_raw as Dictionary
-			var rect: Rect2 = b["bounds"] as Rect2
-			if not rect.intersects(vis_f):
-				continue
 			var k := String(b["key"])
 			if seen.has(k):
 				continue
 			seen[k] = true
+			var rect: Rect2 = b["bounds"] as Rect2
+			var cut_here := false
+			if need_cutaway_check:
+				var grow_r := rect.grow(0.5)
+				for pi in active_pawn_m.size():
+					if grow_r.has_point(active_pawn_m[pi]):
+						cut_here = true
+						break
+			if cut_here:
+				cutaway_keys.append(k)
+				continue
+			var is_occ := false
+			if has_canon_occ:
+				var p0 := BuildingRenderer.proj_canon(rect.position.x - origin_e_m, rect.position.y - origin_n_m, rot)
+				var p2 := BuildingRenderer.proj_canon(rect.end.x - origin_e_m, rect.end.y - origin_n_m, rot)
+				var r_iso := Rect2(p0, Vector2.ZERO).expand(p2).grow(18.0)
+				var r_mid: Vector2 = map._rotate_local(Vector2((rect.position.x + rect.end.x) * 0.5 - origin_e_m, (rect.position.y + rect.end.y) * 0.5 - origin_n_m))
+				if _occluding_alpha(r_mid.x - r_mid.y + 2.0, r_iso, canon_occluders, 0.22) < 1.0:
+					is_occ = true
+					occ_keys.append(k)
+			b["_occ"] = is_occ
 			buildings.append(b)
+
 	if map.room_detector != null and not map.room_detector.rooms.is_empty():
 		for room_var: Variant in map.room_detector.rooms.values():
 			var room: Dictionary = room_var as Dictionary
@@ -1207,133 +1354,171 @@ static func _draw_unified_roofs_detail(
 			if bounds_r.size.x <= 0 or bounds_r.size.y <= 0:
 				continue
 			var rrect := Rect2(bounds_r).grow(1.0)
-			if not rrect.intersects(vis_f):
-				continue
 			var rkey := "room:%d:%d:%d:%d" % [bounds_r.position.x, bounds_r.position.y, bounds_r.size.x, bounds_r.size.y]
 			if seen.has(rkey):
 				continue
 			seen[rkey] = true
+			var cut_here := false
+			if need_cutaway_check:
+				var grow_r := rrect.grow(0.5)
+				for pi in active_pawn_m.size():
+					if grow_r.has_point(active_pawn_m[pi]) or map.room_detector.has_roof_at(active_pawn_tiles[pi]):
+						cut_here = true
+						break
+			if cut_here:
+				cutaway_keys.append(rkey)
+				continue
+			var is_occ := false
+			if has_canon_occ:
+				var p0 := BuildingRenderer.proj_canon(rrect.position.x - origin_e_m, rrect.position.y - origin_n_m, rot)
+				var p2 := BuildingRenderer.proj_canon(rrect.end.x - origin_e_m, rrect.end.y - origin_n_m, rot)
+				var r_iso := Rect2(p0, Vector2.ZERO).expand(p2).grow(18.0)
+				var r_mid: Vector2 = map._rotate_local(Vector2((rrect.position.x + rrect.end.x) * 0.5 - origin_e_m, (rrect.position.y + rrect.end.y) * 0.5 - origin_n_m))
+				if _occluding_alpha(r_mid.x - r_mid.y + 2.0, r_iso, canon_occluders, 0.22) < 1.0:
+					is_occ = true
+					occ_keys.append(rkey)
 			buildings.append({
+				"key": rkey,
 				"bounds": rrect,
 				"levels": 1,
 				"style_seed": absi(bounds_r.position.x * 31 + bounds_r.position.y * 17),
 				"is_player": true,
 				"forced_style": "",
+				"_occ": is_occ,
 			})
 
-	var active_pawn_m: Array[Vector2] = []
-	var active_pawn_tiles: Array[Vector2i] = []
-	for cp: ColonistPawn in map.colonists:
-		if cp.on_expedition:
-			continue
-		var pm := Vector2(float(cp.pos.east_mm) * 0.001, float(cp.pos.north_mm) * 0.001)
-		active_pawn_m.append(pm)
-		active_pawn_tiles.append(Vector2i(floori(pm.x), floori(pm.y)))
-	if active_pawn_m.is_empty():
-		var player_m := Vector2(float(map.sim.player_pos.east_mm) * 0.001, float(map.sim.player_pos.north_mm) * 0.001)
-		active_pawn_m.append(player_m)
-		active_pawn_tiles.append(Vector2i(floori(player_m.x), floori(player_m.y)))
+	var sig: Array = [rot, map.chunk_cache_rev, origin_e_m, origin_n_m, fog_rev, room_rev, vis_cids, cutaway_keys, occ_keys]
+	if sig != map._roof_cache_sig:
+		var vis_verts := PackedVector2Array()
+		var vis_cols := PackedColorArray()
+		var vis_uvs := PackedVector2Array()
+		var exp_verts := PackedVector2Array()
+		var exp_cols := PackedColorArray()
+		var exp_uvs := PackedVector2Array()
+		var unexp_verts := PackedVector2Array()
+		var unexp_cols := PackedColorArray()
+		var unexp_uvs := PackedVector2Array()
+		var occ_verts := PackedVector2Array()
+		var occ_cols := PackedColorArray()
+		var occ_uvs := PackedVector2Array()
+		var player_vis_batch := BuildingRenderer.new_batch()
+		var player_exp_batch := BuildingRenderer.new_batch()
+		var player_unexp_batch := BuildingRenderer.new_batch()
+		var player_occ_batch := BuildingRenderer.new_batch()
+		var occ_count := 0
 
-	var expl: Exploration = map.exploration if ("exploration" in map) else null
-	var has_fog: bool = expl != null and expl.enabled
-	var has_occluders := not pawn_occluders.is_empty()
-	var occ_count := 0
-	var roof_batch := BuildingRenderer.new_batch()
-	for b: Dictionary in buildings:
-		var rect: Rect2 = b["bounds"]
-		var cut_here := false
-		if need_cutaway_check:
-			var grow_r := rect.grow(0.5)
-			var is_pl := bool(b.get("is_player", false))
-			for pi in active_pawn_m.size():
-				if grow_r.has_point(active_pawn_m[pi]) or (is_pl and map.room_detector.has_roof_at(active_pawn_tiles[pi])):
-					cut_here = true
-					break
-		if cut_here:
-			continue
-
-		var shade_mul := 1.0
-		if has_fog:
-			var any_vis := false
-			var any_exp := false
-			var step_x := maxi(2, int(rect.size.x) / 3)
-			var step_y := maxi(2, int(rect.size.y) / 3)
-			var sx0 := floori(rect.position.x)
-			var sy0 := floori(rect.position.y)
-			var sx1 := ceili(rect.end.x) - 1
-			var sy1 := ceili(rect.end.y) - 1
-			var sample_xs: Array[int] = [sx0, sx1, (sx0 + sx1) / 2]
-			var sample_ys: Array[int] = [sy0, sy1, (sy0 + sy1) / 2]
-			for gx in range(sx0, sx1 + 1, step_x):
-				sample_xs.append(gx)
-			for gy in range(sy0, sy1 + 1, step_y):
-				sample_ys.append(gy)
-			for sy in sample_ys:
-				for sx in sample_xs:
-					var st := expl.get_tile_fog_state(Vector2i(sx, sy))
-					if st == Exploration.FogState.VISIBLE:
-						any_vis = true
+		for b: Dictionary in buildings:
+			var rect: Rect2 = b["bounds"]
+			var is_vis := true
+			var is_unexp := false
+			if has_fog:
+				var any_vis := false
+				var any_exp := false
+				var step_x := maxi(2, int(rect.size.x) / 3)
+				var step_y := maxi(2, int(rect.size.y) / 3)
+				var sx0 := floori(rect.position.x)
+				var sy0 := floori(rect.position.y)
+				var sx1 := ceili(rect.end.x) - 1
+				var sy1 := ceili(rect.end.y) - 1
+				var sample_xs: Array[int] = [sx0, sx1, (sx0 + sx1) / 2]
+				var sample_ys: Array[int] = [sy0, sy1, (sy0 + sy1) / 2]
+				for gx in range(sx0, sx1 + 1, step_x):
+					sample_xs.append(gx)
+				for gy in range(sy0, sy1 + 1, step_y):
+					sample_ys.append(gy)
+				for sy in sample_ys:
+					for sx in sample_xs:
+						var st := expl.get_tile_fog_state(Vector2i(sx, sy))
+						if st == Exploration.FogState.VISIBLE:
+							any_vis = true
+							break
+						elif st == Exploration.FogState.EXPLORED:
+							any_exp = true
+					if any_vis:
 						break
-					elif st == Exploration.FogState.EXPLORED:
-						any_exp = true
-				if any_vis:
-					break
-			if not any_vis and not any_exp:
-				continue
-			if not any_vis:
-				shade_mul = 0.58
+				if not any_vis and not any_exp:
+					is_unexp = true
+					is_vis = false
+				else:
+					is_vis = any_vis
 
-		var ra := 1.0
-		if has_occluders:
-			var p0: Vector2 = map._world_m_to_screen(Vector2(rect.position.x - origin_e_m, rect.position.y - origin_n_m), cam_local, center_px)
-			var p2: Vector2 = map._world_m_to_screen(Vector2(rect.end.x - origin_e_m, rect.end.y - origin_n_m), cam_local, center_px)
-			var r_scr := Rect2(p0, Vector2.ZERO).expand(p2).grow(18.0 * float(map.zoom_level))
-			var rd := (rect.position.x + rect.end.x) * 0.5 - (rect.position.y + rect.end.y) * 0.5
-			ra = _occluding_alpha(rd + 2.0, r_scr, pawn_occluders, 0.22)
-			if ra < 1.0:
+			var is_occ := bool(b.get("_occ", false))
+			if is_occ:
 				occ_count += 1
-		var sub_rects: Array = b.get("roof_rects", []) as Array
-		var arch := String(b.get("archetype", ""))
-		if sub_rects.is_empty():
-			BuildingRenderer.append_vietnamese_house_roof(
-				roof_batch,
-				map,
-				Rect2i(rect),
-				int(b.get("levels", 1)),
-				int(b.get("style_seed", 0)),
-				bool(b.get("is_player", false)),
-				cam_local,
-				center_px,
-				origin_e_m,
-				origin_n_m,
-				float(map.zoom_level),
-				ra,
-				String(b.get("forced_style", "")),
-				shade_mul,
-				arch
-			)
-		else:
-			for sr_raw: Variant in sub_rects:
-				if sr_raw is Rect2i:
-					BuildingRenderer.append_vietnamese_house_roof(
-						roof_batch,
-						map,
-						sr_raw as Rect2i,
-						int(b.get("levels", 1)),
-						int(b.get("style_seed", 0)),
-						bool(b.get("is_player", false)),
-						cam_local,
-						center_px,
-						origin_e_m,
-						origin_n_m,
-						float(map.zoom_level),
-						ra,
-						String(b.get("forced_style", "")),
-						shade_mul,
-						arch
-					)
-	BuildingRenderer.flush_batch(map, false, roof_batch)
-	return occ_count
+
+			if bool(b.get("is_player", false)):
+				var p_batch := player_occ_batch if is_occ else (player_vis_batch if is_vis else (player_unexp_batch if is_unexp else player_exp_batch))
+				var local_b := Rect2i(roundi(rect.position.x - origin_e_m), roundi(rect.position.y - origin_n_m), roundi(rect.size.x), roundi(rect.size.y))
+				BuildingRenderer.append_vietnamese_house_roof(p_batch, null, local_b, 1, int(b.get("style_seed", 0)), true, Vector2.ZERO, Vector2.ZERO, 0.0, 0.0, 1.0, 1.0, "", 1.0, "", rot)
+			elif b.has("verts"):
+				var b_verts := b["verts"] as PackedVector2Array
+				if b_verts.is_empty():
+					continue
+				var b_cols := b["cols"] as PackedColorArray
+				var b_uvs := b.get("uvs", PackedVector2Array()) as PackedVector2Array
+				var off_iso := FloatingOrigin.meters_to_iso(map._rotate_local(Vector2(float(int(b["base_tx"])) - origin_e_m, float(int(b["base_ty"])) - origin_n_m)))
+				var dst_v := occ_verts if is_occ else (vis_verts if is_vis else (unexp_verts if is_unexp else exp_verts))
+				var dst_c := occ_cols if is_occ else (vis_cols if is_vis else (unexp_cols if is_unexp else exp_cols))
+				var dst_u := occ_uvs if is_occ else (vis_uvs if is_vis else (unexp_uvs if is_unexp else exp_uvs))
+				var start_i := dst_v.size()
+				dst_v.resize(start_i + b_verts.size())
+				for vi in b_verts.size():
+					dst_v[start_i + vi] = b_verts[vi] + off_iso
+				dst_c.append_array(b_cols)
+				if b_uvs.size() == b_verts.size():
+					dst_u.append_array(b_uvs)
+				if is_occ:
+					occ_verts = dst_v
+					occ_cols = dst_c
+					occ_uvs = dst_u
+				elif is_vis:
+					vis_verts = dst_v
+					vis_cols = dst_c
+					vis_uvs = dst_u
+				elif is_unexp:
+					unexp_verts = dst_v
+					unexp_cols = dst_c
+					unexp_uvs = dst_u
+				else:
+					exp_verts = dst_v
+					exp_cols = dst_c
+					exp_uvs = dst_u
+
+		if not player_vis_batch.verts.is_empty():
+			vis_verts.append_array(player_vis_batch.verts)
+			vis_cols.append_array(player_vis_batch.cols)
+			vis_uvs.append_array(player_vis_batch.uvs)
+		if not player_exp_batch.verts.is_empty():
+			exp_verts.append_array(player_exp_batch.verts)
+			exp_cols.append_array(player_exp_batch.cols)
+			exp_uvs.append_array(player_exp_batch.uvs)
+		if not player_unexp_batch.verts.is_empty():
+			unexp_verts.append_array(player_unexp_batch.verts)
+			unexp_cols.append_array(player_unexp_batch.cols)
+			unexp_uvs.append_array(player_unexp_batch.uvs)
+		if not player_occ_batch.verts.is_empty():
+			occ_verts.append_array(player_occ_batch.verts)
+			occ_cols.append_array(player_occ_batch.cols)
+			occ_uvs.append_array(player_occ_batch.uvs)
+
+		map._roof_mesh_visible = BuildingRenderer.build_array_mesh(vis_verts, vis_cols, vis_uvs)
+		map._roof_mesh_explored = BuildingRenderer.build_array_mesh(exp_verts, exp_cols, exp_uvs)
+		map._roof_mesh_unexplored = BuildingRenderer.build_array_mesh(unexp_verts, unexp_cols, unexp_uvs)
+		map._roof_mesh_occluded = BuildingRenderer.build_array_mesh(occ_verts, occ_cols, occ_uvs)
+		map._roof_cache_sig = sig
+		map._roof_cached_occ_count = occ_count
+
+	var canvas_rid := map.get_canvas_item()
+	var roof_tex_rid := CountryStyle.get_atlas_rid("vn")
+	if map._roof_mesh_visible != null:
+		RenderingServer.canvas_item_add_mesh(canvas_rid, map._roof_mesh_visible.get_rid(), xform, Color.WHITE, roof_tex_rid)
+	if map._roof_mesh_explored != null:
+		RenderingServer.canvas_item_add_mesh(canvas_rid, map._roof_mesh_explored.get_rid(), xform, Color(0.58, 0.58, 0.58, 1.0), roof_tex_rid)
+	if map._roof_mesh_unexplored != null:
+		RenderingServer.canvas_item_add_mesh(canvas_rid, map._roof_mesh_unexplored.get_rid(), xform, Color(0.14, 0.15, 0.18, 1.0), roof_tex_rid)
+	if map._roof_mesh_occluded != null:
+		RenderingServer.canvas_item_add_mesh(canvas_rid, map._roof_mesh_occluded.get_rid(), xform, Color(1.0, 1.0, 1.0, 0.22), roof_tex_rid)
+	return map._roof_cached_occ_count
 
 
 static func cache_iso_terrain(

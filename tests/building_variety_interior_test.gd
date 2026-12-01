@@ -80,6 +80,36 @@ func _run() -> void:
 	_assert(furn_count >= 10, "Procedural houses contain >=10 interior furniture props (got %d)" % furn_count)
 	_assert(not door_blocked, "Interior furniture never spawns adjacent to doors")
 
+	# 4. Adjacent/overlapping OSM buildings must not overwrite each other's walls or fuse
+	var ov_chunk := ChunkData.new(ChunkKey.new("vietnam", 2, 0, 0), ChunkData.TileType.GRASS)
+	var b1_pts: Array[Vector2] = [Vector2(10, 10), Vector2(18, 10), Vector2(18, 18), Vector2(10, 18)]
+	OsmStreamer.rasterize_massed_building_local(ov_chunk, 128, 0, b1_pts, "osm:ov_1", {"role": "residential", "btype": "house"})
+	var b1_walls: Array[Vector2i] = []
+	for py in range(8, 22):
+		for px in range(8, 22):
+			var t := ov_chunk.get_tile(px, py)
+			if t == ChunkData.TileType.WALL or t == ChunkData.TileType.DOOR_CLOSED:
+				b1_walls.append(Vector2i(px, py))
+	_assert(b1_walls.size() >= 16, "First OSM building has intact perimeter walls")
+
+	var b2_pts: Array[Vector2] = [Vector2(17, 10), Vector2(28, 10), Vector2(28, 18), Vector2(17, 18)]
+	OsmStreamer.rasterize_massed_building_local(ov_chunk, 128, 0, b2_pts, "osm:ov_2", {"role": "residential", "btype": "house"})
+	var b1_intact := true
+	for wp: Vector2i in b1_walls:
+		var wt := ov_chunk.get_tile(wp.x, wp.y)
+		if wt != ChunkData.TileType.WALL and wt != ChunkData.TileType.DOOR_CLOSED:
+			b1_intact = false
+			break
+	_assert(b1_intact, "Overlapping second OSM building does not overwrite first building's walls")
+	var b2_ent: Dictionary = {}
+	for ent: Dictionary in ov_chunk.entities:
+		if String(ent.get("id", "")) == "osm:ov_2":
+			b2_ent = ent
+			break
+	if not b2_ent.is_empty():
+		var b2_r: Rect2 = b2_ent["bounds"]
+		_assert(roundi(b2_r.position.x) - 128 >= 19, "Adjacent second building keeps >=1m alley separation from first building (got x=%d)" % (roundi(b2_r.position.x) - 128))
+
 	if failures.is_empty():
 		print("ALL BUILDING VARIETY & INTERIOR TESTS PASSED")
 		quit(0)

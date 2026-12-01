@@ -1,7 +1,25 @@
 extends RefCounted
 
+const MAX_SEARCH_DIST_TILES := 512
+const FALLBACK_GROW_TILES := 48
+
+
+static func _is_tile_navigable(sim: WorldSimulation, tile: Vector2i, floor_id: int) -> bool:
+	var t := sim.streamer.get_tile_at(sim.region_id, tile.x, tile.y, floor_id)
+	return t >= 0 and (t == ChunkData.TileType.DOOR_CLOSED or not ChunkData.is_blocking_tile(t)) and not sim.is_structure_blocking_tile(sim.region_id, tile.x, tile.y, floor_id)
+
+
+static func _has_any_open_neighbor(sim: WorldSimulation, tile: Vector2i, floor_id: int) -> bool:
+	for dir: Vector2i in [Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT, Vector2i(1, 1), Vector2i(1, -1), Vector2i(-1, 1), Vector2i(-1, -1)]:
+		if _is_tile_navigable(sim, tile + dir, floor_id):
+			return true
+	return false
+
+
 # Search the connected, loaded chunks. Distant Home pins must never enlarge the grid.
 static func find_path(sim: WorldSimulation, start: Vector2i, goal: Vector2i, requested_floor: int = -1) -> Array[Vector2i]:
+	if absi(goal.x - start.x) > MAX_SEARCH_DIST_TILES or absi(goal.y - start.y) > MAX_SEARCH_DIST_TILES:
+		return []
 	var streamer := sim.streamer
 	var floor_id := sim.player_pos.floor_id if requested_floor < 0 else requested_floor
 	var tile := streamer.get_tile_at(sim.region_id, goal.x, goal.y, floor_id)
@@ -28,8 +46,11 @@ static func find_path(sim: WorldSimulation, start: Vector2i, goal: Vector2i, req
 		return []
 	var local := Rect2i(start, Vector2i.ONE).expand(goal).grow(12).intersection(bounds)
 	var result := _search(sim, chunks, local, start, goal)
-	if local != bounds and (result.is_empty() or _could_improve_outside(local, start, goal, path_length(result))):
-		return _search(sim, chunks, bounds, start, goal)
+	if result.is_empty() and start != goal and (not _has_any_open_neighbor(sim, goal, floor_id) or not _has_any_open_neighbor(sim, start, floor_id)):
+		return []
+	var expanded := Rect2i(start, Vector2i.ONE).expand(goal).grow(FALLBACK_GROW_TILES).intersection(bounds)
+	if local != expanded and (result.is_empty() or _could_improve_outside(local, start, goal, path_length(result))):
+		return _search(sim, chunks, expanded, start, goal)
 	return result
 
 
@@ -63,6 +84,8 @@ static func _could_improve_outside(area: Rect2i, start: Vector2i, goal: Vector2i
 
 ## Finds a path directly onto target_tile if walkable, otherwise to the closest reachable cardinal neighbor.
 static func find_path_to_work_tile(sim: WorldSimulation, start: Vector2i, target_tile: Vector2i, require_adjacent: bool = false, floor_id: int = -1) -> Array[Vector2i]:
+	if absi(target_tile.x - start.x) > MAX_SEARCH_DIST_TILES or absi(target_tile.y - start.y) > MAX_SEARCH_DIST_TILES:
+		return []
 	if not require_adjacent:
 		var direct := find_path(sim, start, target_tile, floor_id)
 		if not direct.is_empty() or start == target_tile:

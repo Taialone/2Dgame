@@ -19,6 +19,7 @@ const OUTDOOR_AMENITIES := [
 
 var enabled := true
 var _mutex := Mutex.new()
+var _disk_mutex := Mutex.new()
 var _block_data: Dictionary = {}      # Vector2i -> Dictionary {"elements": Array, "empty": bool}
 var _queued_blocks: Array[Vector2i] = []
 var _queued_set: Dictionary = {}      # Vector2i -> true
@@ -93,20 +94,26 @@ func get_chunk_if_ready(key: ChunkKey, _metadata: Dictionary) -> ChunkData:
 	_mutex.unlock()
 
 	if bdata.is_empty():
-		var disk_data := _load_block_from_disk(bkey)
-		if not disk_data.is_empty():
-			_mutex.lock()
-			_block_data[bkey] = disk_data
-			_mutex.unlock()
-			bdata = disk_data
-		elif enabled:
-			_mutex.lock()
-			if not _queued_set.has(bkey) and not _failed_blocks.has(bkey) and _queued_blocks.size() < MAX_QUEUE_SIZE:
-				_queued_set[bkey] = true
-				_queued_blocks.append(bkey)
-			_mutex.unlock()
-			return null
-		else:
+		_disk_mutex.lock()
+		_mutex.lock()
+		if _block_data.has(bkey):
+			bdata = _block_data[bkey]
+		_mutex.unlock()
+		if bdata.is_empty():
+			var disk_data := _load_block_from_disk(bkey)
+			if not disk_data.is_empty():
+				_mutex.lock()
+				_block_data[bkey] = disk_data
+				_mutex.unlock()
+				bdata = disk_data
+		_disk_mutex.unlock()
+		if bdata.is_empty():
+			if enabled:
+				_mutex.lock()
+				if not _queued_set.has(bkey) and not _failed_blocks.has(bkey) and _queued_blocks.size() < MAX_QUEUE_SIZE:
+					_queued_set[bkey] = true
+					_queued_blocks.append(bkey)
+				_mutex.unlock()
 			return null
 
 	var elems: Array = bdata.get("elements", [])
@@ -930,6 +937,29 @@ static func _parcelize_residential_block(
 	return stamped > 0
 
 
+static func _is_building_tile_clear(chunk: ChunkData, x: int, y: int, road_buf: PackedByteArray) -> bool:
+	if x < 0 or x >= 64 or y < 0 or y >= 64:
+		return false
+	if road_buf[y * 64 + x] != 0:
+		return false
+	if chunk.get_tile(x, y) != LAND_KIND.GRASS:
+		return false
+	for oy in range(-1, 2):
+		var ny := y + oy
+		if ny < 0 or ny >= 64:
+			continue
+		for ox in range(-1, 2):
+			if ox == 0 and oy == 0:
+				continue
+			var nx := x + ox
+			if nx < 0 or nx >= 64:
+				continue
+			var nt := chunk.get_tile(nx, ny)
+			if nt == LAND_KIND.WALL or nt == LAND_KIND.FLOOR or nt == LAND_KIND.DOOR_CLOSED or nt == LAND_KIND.DOOR_OPEN:
+				return false
+	return true
+
+
 static func rasterize_massed_building_local(
 	chunk: ChunkData,
 	x0: int,
@@ -989,7 +1019,7 @@ static func rasterize_massed_building_local(
 		var sy1 := mini(63, ry0 + rh - 1)
 		for y in range(sy0, sy1 + 1):
 			for x in range(sx0, sx1 + 1):
-				if buf[y * 64 + x] == 0:
+				if _is_building_tile_clear(chunk, x, y, buf):
 					interior_mask[y * 64 + x] = 1
 	else:
 		var cl_min_x := clampi(floori(min_v.x), 0, 63)
@@ -1019,7 +1049,7 @@ static func rasterize_massed_building_local(
 							var lx := bx + dx
 							if lx < 0 or lx >= 64:
 								continue
-							if buf[ly * 64 + lx] == 0:
+							if _is_building_tile_clear(chunk, lx, ly, buf):
 								interior_mask[ly * 64 + lx] = 1
 
 	interior_mask = _prune_thin_stubs(interior_mask, local_pts)
@@ -1041,7 +1071,6 @@ static func rasterize_massed_building_local(
 	var max_bx := -1
 	var max_by := -1
 	var filled_count := 0
-	var wall_tiles: Array[Vector2i] = []
 	for y in 64:
 		for x in 64:
 			if interior_mask[y * 64 + x] == 0:
@@ -1051,6 +1080,19 @@ static func rasterize_massed_building_local(
 			min_by = mini(min_by, y)
 			max_bx = maxi(max_bx, x)
 			max_by = maxi(max_by, y)
+
+	if max_bx < min_bx or max_by < min_by:
+		return
+	var bw_i := max_bx - min_bx + 1
+	var bh_i := max_by - min_by + 1
+	if bw_i < 4 or bh_i < 4 or filled_count < 12:
+		return
+
+	var wall_tiles: Array[Vector2i] = []
+	for y in range(min_by, max_by + 1):
+		for x in range(min_bx, max_bx + 1):
+			if interior_mask[y * 64 + x] == 0:
+				continue
 			var is_edge := (
 				x == 0 or x == 63 or y == 0 or y == 63
 				or interior_mask[y * 64 + x - 1] == 0
@@ -1064,14 +1106,8 @@ static func rasterize_massed_building_local(
 			else:
 				chunk.set_tile(x, y, LAND_KIND.FLOOR)
 
-	if max_bx < min_bx or max_by < min_by:
-		return
-
 	_subdivide_large_building(chunk, min_bx, min_by, max_bx, max_by, x0, y0, b_id)
 	_place_road_facing_door(chunk, wall_tiles, road_tiles, x0, y0, b_id)
-
-	var bw_i := max_bx - min_bx + 1
-	var bh_i := max_by - min_by + 1
 	var h_seed := absi(b_id.hash())
 	var archetype := _classify_building_archetype(poi_role, btype, bw_i, bh_i, filled_count, h_seed)
 	if archetype == "supermarket_vn":

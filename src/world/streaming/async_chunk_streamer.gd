@@ -116,9 +116,9 @@ func pump_commit_budget(budget_usec: int = DEFAULT_COMMIT_BUDGET_USEC) -> Array[
 			continue
 
 		var chunk := job["chunk"] as ChunkData
-		_apply_deltas_to_chunk(chunk)
+		var tiles_changed := _apply_deltas_to_chunk(chunk)
 		loaded_chunks[cid] = chunk
-		if has_chunk_deltas(cid) or not entity_deltas.is_empty():
+		if tiles_changed or chunk_structures.has(cid):
 			chunk_colliders[cid] = ChunkColliderBuilder.build_collision_data(chunk, get_chunk_blocking_locals(cid))
 		else:
 			chunk_colliders[cid] = job["collision_data"]

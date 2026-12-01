@@ -16,6 +16,7 @@ var _img: Image = null
 var _cache_key: Array = []
 var _dirty: bool = true
 var _cached_center_tile: Vector2i = Vector2i.ZERO
+var _last_rebuild_msec: int = -1000
 
 
 func mark_dirty() -> void:
@@ -66,7 +67,11 @@ func _ensure_texture(map: Node2D) -> void:
 	]
 	if not _dirty and _tex != null and _cache_key == key:
 		return
+	var now_ms := Time.get_ticks_msec()
+	if not _dirty and _tex != null and snap == _cached_center_tile and (now_ms - _last_rebuild_msec) < 200:
+		return
 	_dirty = false
+	_last_rebuild_msec = now_ms
 	_cache_key = key
 	_cached_center_tile = snap
 	if _img == null:
@@ -76,10 +81,20 @@ func _ensure_texture(map: Node2D) -> void:
 	var fid: int = map.camera_focus_world_pos.floor_id
 	var expl: Exploration = map.exploration
 	var use_fog: bool = expl != null and expl.enabled
-	var stream: ChunkStreamer = map.sim.streamer
-	var rid: String = map.sim.region_id
+	var min_tx := snap.x - half_span
+	var max_tx := snap.x - half_span + (TEX_RES - 1) * step_m
+	var min_ty := snap.y + half_span - (TEX_RES - 1) * step_m
+	var max_ty := snap.y + half_span
+	var min_cx := min_tx >> 6
+	var max_cx := max_tx >> 6
+	var min_cy := min_ty >> 6
+	var max_cy := max_ty >> 6
+	var grid_w := max_cx - min_cx + 1
+	var chunk_grid: Array[PackedByteArray] = WorldIsoRenderer.build_chunk_tiles_grid(map, min_cx, max_cx, min_cy, max_cy)
 	for py in TEX_RES:
 		var ty := snap.y + half_span - py * step_m
+		var cy_off := ((ty >> 6) - min_cy) * grid_w
+		var ly_off := (ty & 63) << 6
 		for px in TEX_RES:
 			var tx := snap.x - half_span + px * step_m
 			var tile := Vector2i(tx, ty)
@@ -87,7 +102,8 @@ func _ensure_texture(map: Node2D) -> void:
 			if use_fog and expl.get_tile_fog_state(tile) == Exploration.FogState.UNEXPLORED:
 				col = Color("080c0f")
 			else:
-				var tt: int = stream.get_tile_at(rid, tx, ty, fid)
+				var bytes := chunk_grid[cy_off + ((tx >> 6) - min_cx)]
+				var tt: int = bytes[ly_off | (tx & 63)] if not bytes.is_empty() else -1
 				match tt:
 					ChunkData.TileType.GRASS:
 						col = Color("26422b")
@@ -138,7 +154,8 @@ func draw(map: Node2D, font: Font, vp: Vector2) -> void:
 				map.draw_rect(Rect2(mp - Vector2(2, 2), Vector2(4, 4)), Color("e6a952"))
 
 	# Unrescued survivors
-	for surv: Dictionary in map._collect_visible_unrescued_survivors():
+	var surv_list: Array[Dictionary] = map._frame_unrescued_survivors if map.isometric_mode else map._collect_visible_unrescued_survivors()
+	for surv: Dictionary in surv_list:
 		var st := Vector2i(int(surv.get("tile_x", 0)), int(surv.get("tile_y", 0)))
 		var mp := _world_m_to_minimap(float(st.x) + 0.5, float(st.y) + 0.5, mr)
 		if mr.has_point(mp):

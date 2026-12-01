@@ -111,18 +111,22 @@ static func step_pawn_autonomous_job(
 	if not colonists_list.is_empty() and not pawn.player_controlled:
 		_try_take_leader_rescue(pawn, sim, scheduler, colonists_list)
 
+	if scheduler != null and (colonists_list.is_empty() or colonists_list[0] == pawn):
+		scheduler.auto_scan_accum += dt
+
 	if pawn.current_job_id == "":
 		if not pawn.nav_path_tiles.is_empty():
 			return result
-		JobScanner.queue_missing_haul_jobs(sim, zones, scheduler)
-		JobScanner.queue_growing_jobs(sim, zones, scheduler)
-		JobScanner.queue_forestry_jobs(sim, zones, scheduler)
-		if bill_mgr != null:
-			JobScanner.queue_production_bill_jobs(sim, zones, bill_mgr, scheduler)
-		if not colonists_list.is_empty():
-			JobScanner.queue_medical_jobs(sim, colonists_list, scheduler)
-		if power_mgr != null:
-			JobScanner.queue_power_and_research_jobs(sim, power_mgr, scheduler, colonists_list)
+		if scheduler.should_auto_scan(0.4):
+			JobScanner.queue_missing_haul_jobs(sim, zones, scheduler)
+			JobScanner.queue_growing_jobs(sim, zones, scheduler)
+			JobScanner.queue_forestry_jobs(sim, zones, scheduler)
+			if bill_mgr != null:
+				JobScanner.queue_production_bill_jobs(sim, zones, bill_mgr, scheduler)
+			if not colonists_list.is_empty():
+				JobScanner.queue_medical_jobs(sim, colonists_list, scheduler)
+			if power_mgr != null:
+				JobScanner.queue_power_and_research_jobs(sim, power_mgr, scheduler, colonists_list)
 		var filter := func(t: JobTicket) -> bool:
 			if pawn.job_retry_delays.has(t.ticket_id) or t.target_pos.floor_id != pawn.pos.floor_id or t.target_pos.region_id != pawn.pos.region_id:
 				return false
@@ -256,7 +260,9 @@ static func _try_take_leader_rescue(
 static func _defer_job(pawn: ColonistPawn, ticket: JobTicket) -> void:
 	ticket.release_reservation()
 	ticket.payload.erase("material_item_id")
-	pawn.job_retry_delays[ticket.ticket_id] = 3.0
+	var ptile := pawn.get_tile_coords()
+	var is_far := absi(ticket.target_tile.x - ptile.x) > 128 or absi(ticket.target_tile.y - ptile.y) > 128
+	pawn.job_retry_delays[ticket.ticket_id] = 12.0 if is_far else 3.0
 	pawn.current_job_id = ""
 	pawn.clear_navigation()
 	pawn.state = ColonistPawn.State.IDLE
@@ -420,6 +426,15 @@ static func _step_haul_item(
 
 		var item_count := int(item["count"])
 		var take_count := mini(item_count, max_carry)
+		var haul_path: Array[Vector2i] = []
+		if pawn_tile != dest:
+			haul_path = Navigation.find_path_to_work_tile(sim, pawn_tile, dest, false, pawn.pos.floor_id)
+			if haul_path.is_empty():
+				var drop_reason := Navigation.explain_unreachable(sim, pawn_tile, dest, pawn.pos.floor_id)
+				ticket.player_forced = false
+				_defer_job(pawn, ticket)
+				return {"world_changed": false, "event_msg": drop_reason}
+
 		pawn.carrying_item_id = itype
 		pawn.carrying_count = take_count
 		if item_count > take_count:
@@ -431,16 +446,11 @@ static func _step_haul_item(
 		ticket.destination_tile = dest
 		ticket.payload["reserved_dest"] = dest
 		ticket.payload["reserved_count"] = take_count
-		_ensure_pawn_path_to(pawn, sim, dest, false)
-		if pawn.nav_path_tiles.is_empty() and pawn_tile != dest:
-			var drop_reason := Navigation.explain_unreachable(sim, pawn_tile, dest, pawn.pos.floor_id)
-			zones.release_stockpile_reservation(dest, take_count, pawn.pos.floor_id)
-			sim.spawn_ground_item(pawn.carrying_item_id, pawn.carrying_count, pawn_tile, pawn.pos.floor_id)
-			pawn.carrying_item_id = ""
-			pawn.carrying_count = 0
-			ticket.player_forced = false
-			_defer_job(pawn, ticket)
-			return {"world_changed": true, "event_msg": drop_reason}
+		if not haul_path.is_empty():
+			pawn.nav_path_tiles = haul_path
+			pawn.state = ColonistPawn.State.MOVING
+		else:
+			_ensure_pawn_path_to(pawn, sim, dest, false)
 		return {"world_changed": true, "event_msg": ""}
 
 	# Carrying item -> deliver to Stockpile destination

@@ -34,6 +34,8 @@ var explored_cells: Dictionary = {} # Vector2i -> true
 var visible_cells: Dictionary = {}  # Vector2i -> true
 var discovered_pois: Dictionary = {} # building_id: String -> Dictionary
 var fog_revision: int = 0
+var _last_vis_sig: Array = []
+var _last_poi_load_count: int = -1
 
 
 func clear() -> void:
@@ -41,6 +43,8 @@ func clear() -> void:
 	visible_cells.clear()
 	discovered_pois.clear()
 	fog_revision = 0
+	_last_vis_sig.clear()
+	_last_poi_load_count = -1
 
 
 static func tile_to_cell(tile: Vector2i) -> Vector2i:
@@ -110,6 +114,17 @@ func reveal_circle(center_tile: Vector2i, radius_m: float, mark_visible: bool = 
 func refresh_visibility(sim: WorldSimulation, colonists: Array, floor_id: int = 0) -> int:
 	if sim == null or sim.streamer == null:
 		return 0
+	var sig: Array = [enabled, floor_id, sim.streamer.load_count, sim.streamer.placed_structures.size()]
+	for p_raw in colonists:
+		var p: ColonistPawn = p_raw as ColonistPawn
+		if p == null or p.hp <= 0 or p.on_expedition or p.pos == null or p.pos.floor_id != floor_id:
+			continue
+		sig.append(tile_to_cell(p.get_tile_coords()))
+		sig.append(get_pawn_vision_radius_m(p))
+	if not visible_cells.is_empty() and sig == _last_vis_sig:
+		return 0
+	_last_vis_sig = sig
+
 	var prev_vis := visible_cells.duplicate()
 	visible_cells.clear()
 	var newly_explored := 0
@@ -126,7 +141,9 @@ func refresh_visibility(sim: WorldSimulation, colonists: Array, floor_id: int = 
 			continue
 		var wt_tile := Vector2i(int(st.get("tile_x", 0)), int(st.get("tile_y", 0)))
 		newly_explored += reveal_circle(wt_tile, WATCHTOWER_VISION_M, true)
-	discover_pois_in_visible_chunks(sim, floor_id)
+	if newly_explored > 0 or _last_poi_load_count != sim.streamer.load_count:
+		discover_pois_in_visible_chunks(sim, floor_id)
+		_last_poi_load_count = sim.streamer.load_count
 	var vis_changed := prev_vis.size() != visible_cells.size()
 	if not vis_changed:
 		for k in visible_cells.keys():
@@ -244,6 +261,11 @@ func discover_pois_in_visible_chunks(sim: WorldSimulation, floor_id: int = 0) ->
 			var bid := String(ent.get("entity_id", ent.get("id", "")))
 			if bid == "":
 				continue
+			if discovered_pois.has(bid):
+				var delta := sim.streamer.get_entity_delta("bldg:" + bid)
+				if not delta.is_empty():
+					(discovered_pois[bid] as Dictionary)["looted"] = bool(delta.get("looted", false))
+				continue
 			var bounds := extract_building_bounds(ent)
 			if bounds.size.x <= 0:
 				continue
@@ -255,9 +277,8 @@ func discover_pois_in_visible_chunks(sim: WorldSimulation, floor_id: int = 0) ->
 			)
 			if not any_explored:
 				continue
-			var had := discovered_pois.has(bid)
 			var rec := _register_building_entity(sim, ent, floor_id)
-			if not had and not rec.is_empty():
+			if not rec.is_empty():
 				added += 1
 	return added
 

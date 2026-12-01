@@ -118,7 +118,22 @@ func get_tiles_of_type(zone_type: int, floor_id: int = 0) -> Array[Vector2i]:
 	return result
 
 
-func get_tile_capacity_info(tile: Vector2i, sim: WorldSimulation, floor_id: int = 0) -> Dictionary:
+func _group_ground_items_by_tile(sim: WorldSimulation, floor_id: int = 0) -> Dictionary:
+	var grouped: Dictionary = {}
+	if sim == null or sim.streamer == null:
+		return grouped
+	for item_raw: Variant in sim.streamer.ground_items.values():
+		var d := item_raw as Dictionary
+		if int(d.get("floor_id", 0)) != floor_id:
+			continue
+		var t := Vector2i(int(d.get("tile_x", -999999)), int(d.get("tile_y", -999999)))
+		if not grouped.has(t):
+			grouped[t] = []
+		(grouped[t] as Array).append(d)
+	return grouped
+
+
+func _get_tile_capacity_info_with_items(tile: Vector2i, sim: WorldSimulation, items_at_tile: Array, floor_id: int = 0) -> Dictionary:
 	var key := make_tile_key(region_id, tile, floor_id)
 	var is_stock := get_zone_at(tile, floor_id) == ZoneType.STOCKPILE
 	var is_crate := false
@@ -134,7 +149,7 @@ func get_tile_capacity_info(tile: Vector2i, sim: WorldSimulation, floor_id: int 
 	var used := 0
 	var by_type: Dictionary = {}
 	if sim != null and cap > 0:
-		for it in sim.get_ground_items_at_tile(tile, floor_id):
+		for it in items_at_tile:
 			var it_dict := it as Dictionary
 			var t := String(it_dict.get("item_type", ""))
 			var c := int(it_dict.get("count", 0))
@@ -151,6 +166,11 @@ func get_tile_capacity_info(tile: Vector2i, sim: WorldSimulation, floor_id: int 
 		"is_stockpile": is_stock,
 		"is_crate": is_crate
 	}
+
+
+func get_tile_capacity_info(tile: Vector2i, sim: WorldSimulation, floor_id: int = 0) -> Dictionary:
+	var items_at_tile: Array = sim.get_ground_items_at_tile(tile, floor_id) if sim != null else []
+	return _get_tile_capacity_info_with_items(tile, sim, items_at_tile, floor_id)
 
 
 func get_tile_capacity_free(tile: Vector2i, sim: WorldSimulation, floor_id: int = 0) -> int:
@@ -184,13 +204,14 @@ func get_stockpile_capacity(sim: WorldSimulation, floor_id: int = 0) -> Dictiona
 	var tile_count := 0
 	var crate_count := 0
 	var checked_tiles: Dictionary = {}
+	var grouped_items := _group_ground_items_by_tile(sim, floor_id)
 
 	for key in tile_zones.keys():
 		var entry := tile_zones[key] as Dictionary
 		if int(entry.get("zone_type", ZoneType.NONE)) == ZoneType.STOCKPILE and int(entry.get("floor_id", 0)) == floor_id:
 			var t := entry["tile"] as Vector2i
 			checked_tiles[t] = true
-			var info := get_tile_capacity_info(t, sim, floor_id)
+			var info := _get_tile_capacity_info_with_items(t, sim, grouped_items.get(t, []) as Array, floor_id)
 			total_cap += int(info["capacity"])
 			total_used += int(info["used"])
 			total_free += int(info["free"])
@@ -206,7 +227,7 @@ func get_stockpile_capacity(sim: WorldSimulation, floor_id: int = 0) -> Dictiona
 				var ct := Vector2i(int(st_dict["tile_x"]), int(st_dict["tile_y"]))
 				if not checked_tiles.has(ct):
 					checked_tiles[ct] = true
-					var cinfo := get_tile_capacity_info(ct, sim, floor_id)
+					var cinfo := _get_tile_capacity_info_with_items(ct, sim, grouped_items.get(ct, []) as Array, floor_id)
 					total_cap += int(cinfo["capacity"])
 					total_used += int(cinfo["used"])
 					total_free += int(cinfo["free"])
@@ -239,23 +260,34 @@ func find_nearest_stockpile_tile(
 	var best_any_dist := 999999999
 
 	var candidate_tiles: Array[Vector2i] = []
+	var candidate_set: Dictionary = {}
 	for key in tile_zones.keys():
 		var entry := tile_zones[key] as Dictionary
 		if int(entry.get("zone_type", ZoneType.NONE)) == ZoneType.STOCKPILE and int(entry.get("floor_id", 0)) == floor_id:
-			candidate_tiles.append(entry["tile"] as Vector2i)
+			var zt := entry["tile"] as Vector2i
+			if sim != null and (absi(zt.x - origin_tile.x) > 256 or absi(zt.y - origin_tile.y) > 256):
+				continue
+			candidate_set[zt] = true
+			candidate_tiles.append(zt)
 
 	if sim != null and sim.streamer != null:
 		for st in sim.streamer.placed_structures.values():
 			var st_dict := st as Dictionary
 			if String(st_dict.get("id", "")) == "storage_crate" and int(st_dict.get("floor_id", 0)) == floor_id:
 				var ct := Vector2i(int(st_dict["tile_x"]), int(st_dict["tile_y"]))
-				if not candidate_tiles.has(ct):
+				if absi(ct.x - origin_tile.x) > 256 or absi(ct.y - origin_tile.y) > 256:
+					continue
+				if not candidate_set.has(ct):
+					candidate_set[ct] = true
 					candidate_tiles.append(ct)
+
+	var grouped_items := _group_ground_items_by_tile(sim, floor_id) if sim != null else {}
 
 	for tile in candidate_tiles:
 		if item_type != "" and not is_item_allowed_at_stockpile(tile, item_type, floor_id):
 			continue
-		var free_sp := get_tile_capacity_free(tile, sim, floor_id)
+		var items_here: Array = grouped_items.get(tile, []) as Array
+		var free_sp := int(_get_tile_capacity_info_with_items(tile, sim, items_here, floor_id).get("free", 0))
 		if free_sp <= 0:
 			continue
 		if sim != null:
@@ -264,17 +296,16 @@ func find_nearest_stockpile_tile(
 			var is_crate := String(st_here.get("id", "")) == "storage_crate"
 			if not is_crate and (t < 0 or ChunkData.is_blocking_tile(t) or sim.is_structure_blocking_tile(sim.region_id, tile.x, tile.y, floor_id)):
 				continue
-			var items := sim.get_ground_items_at_tile(tile, floor_id)
 			var dist := absi(tile.x - origin_tile.x) + absi(tile.y - origin_tile.y)
 			if dist < best_any_dist:
 				best_any_dist = dist
 				best_any = tile
-			if items.is_empty():
+			if items_here.is_empty():
 				if dist < best_empty_dist:
 					best_empty_dist = dist
 					best_empty = tile
 			elif item_type != "":
-				for it in items:
+				for it in items_here:
 					if String((it as Dictionary).get("item_type", "")) == item_type:
 						if dist < best_match_dist:
 							best_match_dist = dist

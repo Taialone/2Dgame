@@ -1,6 +1,13 @@
 # Tích hợp AI & Môi trường Kiểm chứng (Godot 4.7.2)
 
-Cập nhật: 2026-11-26 (Asia/Saigon).
+Cập nhật: 2026-11-30 (Asia/Saigon).
+
+### Tối ưu Tải Save cũ & Renderer DrawBatch — 2026-11-30
+
+- Thêm `tests/colony_save_load_perf_test.gd` kiểm chứng bảo toàn khóa `int` sau JSON save/load, tái tạo phòng kín, short-circuit `ColonyExploration.refresh_visibility`, và không kẹt vòng lặp nhặt/thả khi có stockpile/ticket ở xa sau teleport.
+- Thay batch `Dictionary` bằng `WorldBuildingRenderer.DrawBatch` và cache `ArrayMesh` GPU cho mái nhà (`_roof_mesh_*`) + sương mù (`_fog_mesh`) kèm ngân sách bake chunk, gộp batch nội thất/POI, tối ưu minimap grid và khóa nạp vector/coastline khi Teleport (`VietnamReader`).
+- Kết quả OpenGL trên GTX 1650: `benchmark_vietnam.gd -- --uit` đạt `active median 11.09 ms`, `paused 5.09 ms`; `-- --hanoi` đạt `active median 9.43 ms`, `pan 12.66 ms`, `paused 4.20 ms`; `user://colony_save.json` giảm draw calls `419 -> 194`, `Steady median 18.55 ms`, `SmoothZoom median 18.11 ms`, `Teleport(Hanoi) 147 ms` (`post_median 15.04 ms`).
+- Chạy **32/32** bộ test `--headless` (`TOTAL=32 FAILED=0`), `tools/capture_art_preview.gd` và `tools/capture_colony_controls.gd` PASS.
 
 ### Chia lô OSM, Lục soát Container & Mốc Phát triển — 2026-11-26
 
