@@ -124,6 +124,19 @@ static func preload_actor_and_vehicle_textures(
 				var zpath := "res://assets/pixel/actors/" + zname
 				if ResourceLoader.exists(zpath):
 					zombie_textures[zname] = load(zpath) as Texture2D
+	for c_prefix: String in ["chibi_1", "chibi_2", "chibi_3", "human_1", "human_2", "human_3"]:
+		for seq_pair: Array in [["idle", 6], ["walk", 8], ["slash", 6]]:
+			var seq_name := String(seq_pair[0])
+			var seq_cnt := int(seq_pair[1])
+			for fi in seq_cnt:
+				var skey := "%s_%s_%d" % [c_prefix, seq_name, fi]
+				var spath := "res://assets/pixel/actors/chibi_skins/%s/%s_%d.png" % [c_prefix, seq_name, fi]
+				if ResourceLoader.exists(spath):
+					player_textures[skey] = load(spath) as Texture2D
+				elif FileAccess.file_exists(spath):
+					var simg := Image.load_from_file(spath)
+					if simg != null:
+						player_textures[skey] = ImageTexture.create_from_image(simg)
 	for vkey: String in ["car_rust", "car_tan", "car_teal", "car_white", "car_police", "motorbike_red", "motorbike_blue", "motorbike_yellow"]:
 		var vpath := "res://assets/pixel/props/%s.png" % vkey
 		if ResourceLoader.exists(vpath):
@@ -435,18 +448,25 @@ static func draw_iso_colonist(map: Node2D, c_pawn: ColonistPawn) -> void:
 		map.draw_string(map.font, p_screen + Vector2(-24.0, 13.0 * float(map.zoom_level)), "%s [%s]" % [c_pawn.display_name, vlabel], HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("f5d27a") if c_pawn.is_selected else Color("8fd6e8"))
 		return
 
-	var dir_name := "side"
-	if absf(fdir.x) < absf(fdir.y) * 0.82:
-		dir_name = "front" if fdir.y > 0.0 else "back"
-	var st_name := "walk_%d" % (int(floor(map.elapsed * 8.0)) % 2) if walking_now else "idle"
-	var pvar := absi(c_pawn.palette_variant) % 6
-	var vname := "player_v%d_%s_%s.png" % [pvar, dir_name, st_name]
-	var tex := map.player_textures.get(vname, map.player_textures.get("player_%s_%s.png" % [dir_name, st_name], null)) as Texture2D
-	if tex != null:
-		var flip := (dir_name == "side" and fdir.x < 0.0)
-		draw_flipped_actor_tex(map, tex, p_screen, flip)
+	if c_pawn.skin_id.begins_with("chibi_") or c_pawn.skin_id.begins_with("human_"):
+		var ctex := _resolve_chibi_tex(map, c_pawn, walking_now)
+		if ctex != null:
+			_draw_chibi_tex(map, ctex, p_screen, fdir.x < -0.02)
+		else:
+			map.draw_circle(p_screen, 5.0 * map.zoom_level, Color("e8c468"))
 	else:
-		map.draw_circle(p_screen, 5.0 * map.zoom_level, Color("e8c468"))
+		var dir_name := "side"
+		if absf(fdir.x) < absf(fdir.y) * 0.82:
+			dir_name = "front" if fdir.y > 0.0 else "back"
+		var st_name := "walk_%d" % (int(floor(map.elapsed * 8.0)) % 2) if walking_now else "idle"
+		var pvar := absi(c_pawn.palette_variant) % 6
+		var vname := "player_v%d_%s_%s.png" % [pvar, dir_name, st_name]
+		var tex := map.player_textures.get(vname, map.player_textures.get("player_%s_%s.png" % [dir_name, st_name], null)) as Texture2D
+		if tex != null:
+			var flip := (dir_name == "side" and fdir.x < 0.0)
+			draw_flipped_actor_tex(map, tex, p_screen, flip)
+		else:
+			map.draw_circle(p_screen, 5.0 * map.zoom_level, Color("e8c468"))
 	if ("pending_wanderers" in map) and map.pending_wanderers.has(c_pawn):
 		map.draw_string(map.font, p_screen + Vector2(-28.0, 14.0 * map.zoom_level), "? %s [Wants to Join]" % c_pawn.display_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("ffdd66"))
 	elif map.colonists.size() > 1 or c_pawn.is_selected:
@@ -493,6 +513,31 @@ static func draw_iso_colonist_silhouette(map: Node2D, c_pawn: ColonistPawn) -> v
 		draw_flipped_actor_tex(map, tex, p_screen, flip, Color(0.18, 0.42, 0.52, 0.68))
 	else:
 		map.draw_circle(p_screen, 5.0 * map.zoom_level, Color(0.18, 0.42, 0.52, 0.68))
+
+
+static func _resolve_chibi_tex(map: Node2D, c_pawn: ColonistPawn, walking_now: bool) -> Texture2D:
+	var seq := "idle"
+	var cnt := 6
+	var fps := 6.0
+	if c_pawn.state == ColonistPawn.State.WORKING or c_pawn.state == ColonistPawn.State.FIGHTING:
+		seq = "slash"
+		cnt = 6
+		fps = 10.0
+	elif walking_now:
+		seq = "walk"
+		cnt = 8
+		fps = 12.0
+	var fi := int(floor(float(map.elapsed) * fps + float(c_pawn.palette_variant) * 1.7)) % cnt
+	return map.player_textures.get("%s_%s_%d" % [c_pawn.skin_id, seq, fi], null) as Texture2D
+
+
+static func _draw_chibi_tex(map: Node2D, tex: Texture2D, base_scr: Vector2, flip: bool, modulate: Color = Color.WHITE) -> void:
+	var z := float(map.zoom_level)
+	var csz := 48.0 * z
+	var dst := Rect2(-csz * 0.5, -(csz - 4.0 * z), csz, csz)
+	map.draw_set_transform(base_scr, 0.0, Vector2(-1.0 if flip else 1.0, 1.0))
+	map.draw_texture_rect(tex, dst, false, modulate)
+	map.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
 static func collect_visible_vehicles(map: Node2D, vis_bounds: Rect2i) -> Array[Dictionary]:

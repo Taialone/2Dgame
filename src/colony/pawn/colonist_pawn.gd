@@ -67,6 +67,7 @@ var is_drafted: bool = false
 var is_escort: bool = false
 var is_selected: bool = false
 var palette_variant: int = 0
+var skin_id: String = "default"
 
 ## Chỉ số sinh tồn (Needs: 0.0 -> 100.0, Mốc 7)
 var hp: int = 100
@@ -431,6 +432,7 @@ func to_dict() -> Dictionary:
 		"is_drafted": is_drafted,
 		"is_escort": is_escort,
 		"palette_variant": palette_variant,
+		"skin_id": skin_id,
 		"hp": hp,
 		"max_hp": max_hp,
 		"hunger": hunger,
@@ -473,6 +475,7 @@ static func from_dict(data: Dictionary) -> ColonistPawn:
 		int(data.get("palette_variant", 0))
 	)
 	pawn.role_title = String(data.get("role_title", "Survivor"))
+	pawn.skin_id = String(data.get("skin_id", "default"))
 	pawn.profession = String(data.get("profession", ""))
 	pawn.facing = Vector2(float(data.get("facing_x", 1.0)), float(data.get("facing_y", 0.0)))
 	pawn.state = int(data.get("state", State.IDLE))

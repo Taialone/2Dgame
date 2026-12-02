@@ -82,6 +82,8 @@ static func draw_field_or_commander_bar(
 		canvas.draw_rect(load_rect, Color("63e0e8"), false, 1.2)
 		canvas.draw_string(font, load_rect.position + Vector2(10, 19), GameI18n.t("hud_load"), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("63e0e8"))
 		hud._button_rects.append({"rect": load_rect, "kind": "load_game"})
+		x += 58.0 + gap
+		hud.draw_skin_button_and_picker(canvas, font, viewport_size, colonists, x, bar_y, btn_h)
 		return true
 
 	# Commander Overlay: 4 high-level actions + Advanced RTS fallback

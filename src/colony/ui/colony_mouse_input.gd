@@ -101,6 +101,16 @@ static func handle_mouse_input(map: Node2D, event: InputEvent) -> void:
 								map.save_game(false)
 							elif hud_res.has("load_game"):
 								map.load_game()
+							elif hud_res.has("select_skin"):
+								var new_skin := String(hud_res["select_skin"])
+								var sel_list: Array = map._get_selected_colonists()
+								if sel_list.is_empty() and map.pawn != null:
+									sel_list = [map.pawn]
+								for sc: Variant in sel_list:
+									if sc is ColonistPawn:
+										(sc as ColonistPawn).skin_id = new_skin
+								map.last_event_msg = "Appearance changed: %s" % String(hud_res.get("skin_label", new_skin))
+								map.queue_redraw()
 							elif hud_res.has("unlock_leader_skill"):
 								var res_s := Leadership.unlock_leader_skill(Leadership.find_leader(map.colonists), String(hud_res["unlock_leader_skill"]))
 								map.last_event_msg = String(res_s.get("msg", ""))

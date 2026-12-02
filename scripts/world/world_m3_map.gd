@@ -282,6 +282,7 @@ func _load_world_mode(national_mode: bool) -> void:
 	pawn.role_title = "Leader"
 	pawn.profession = "leader"
 	pawn.is_leader = true
+	pawn.skin_id = "human_1"
 	pawn.loyalty = 100.0
 	commander_mode = false
 	direct_control_pawn_id = ""

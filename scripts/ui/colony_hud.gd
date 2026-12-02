@@ -85,6 +85,13 @@ const VARIANT_SWATCHES: Array[Color] = [
 	Color("3e8084"),
 ]
 
+const SKIN_OPTIONS := [
+	["human_1", "Ranger 1"],
+	["human_2", "Ranger 2"],
+	["human_3", "Ranger 3"],
+	["default", "Survivor"],
+]
+
 var active_category: int = ArchitectCategory.NONE
 var selected_tool_id: String = ""
 var field_mode: bool = false
@@ -93,6 +100,7 @@ var show_people_tab: bool = false
 var show_work_tab: bool = false
 var show_factions_tab: bool = false
 var show_tech_tab: bool = false
+var show_skin_picker: bool = false
 var _button_rects: Array[Dictionary] = []
 var _colonist_rects: Array[Dictionary] = []
 var _people_panel_rect := Rect2()
@@ -194,10 +202,15 @@ func draw_colonist_bar(
 			canvas.draw_colored_polygon(crown, Color("ffd34d"))
 		elif pawn.in_command_aura:
 			canvas.draw_circle(rect.position + Vector2(card_w - 7.0, 7.0), 3.0, Color("ffd34d"))
-		var v_key := "player_v%d_front_idle.png" % (absi(pawn.palette_variant) % VARIANT_SWATCHES.size())
-		var atex := avatar_textures.get(v_key, avatar_textures.get("player_front_idle.png", null)) as Texture2D
-		if atex != null:
-			canvas.draw_texture_rect_region(atex, avatar_box, Rect2(14.0, 8.0, 36.0, 44.0))
+		if (pawn.skin_id.begins_with("chibi_") or pawn.skin_id.begins_with("human_")) and ("player_textures" in canvas):
+			var c_av := (canvas.player_textures as Dictionary).get("%s_idle_0" % pawn.skin_id, null) as Texture2D
+			if c_av != null:
+				canvas.draw_texture_rect(c_av, avatar_box, false)
+		else:
+			var v_key := "player_v%d_front_idle.png" % (absi(pawn.palette_variant) % VARIANT_SWATCHES.size())
+			var atex := avatar_textures.get(v_key, avatar_textures.get("player_front_idle.png", null)) as Texture2D
+			if atex != null:
+				canvas.draw_texture_rect_region(atex, avatar_box, Rect2(14.0, 8.0, 36.0, 44.0))
 
 		var tx := rect.position.x + 38.0
 		canvas.draw_string(font, Vector2(tx, rect.position.y + 18.0), pawn.display_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("f4f1de"))
@@ -502,6 +515,8 @@ func draw_architect_bar(
 	canvas.draw_rect(load_rect, Color("63e0e8"), false, 1.2)
 	canvas.draw_string(font, load_rect.position + Vector2(10, 19), "Load", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("63e0e8"))
 	_button_rects.append({"rect": load_rect, "kind": "load_game"})
+	x += 58.0 + gap
+	draw_skin_button_and_picker(canvas, font, viewport_size, colonists, x, bar_y, btn_h)
 
 	if any_drafted:
 		var tac_y := bar_y - (68.0 if active_category != ArchitectCategory.NONE else 34.0)
@@ -625,6 +640,12 @@ func handle_click(
 				return {"handled": true, "tool": selected_tool_id, "save_game": true}
 			if bkind == "load_game":
 				return {"handled": true, "tool": selected_tool_id, "load_game": true}
+			if bkind == "skin_toggle":
+				show_skin_picker = not show_skin_picker
+				return {"handled": true, "tool": selected_tool_id, "skin_toggled": true}
+			if bkind == "select_skin":
+				show_skin_picker = false
+				return {"handled": true, "tool": selected_tool_id, "select_skin": String(b.get("skin_id", "default")), "skin_label": String(b.get("label", "Survivor"))}
 			if bkind == "unlock_leader_skill":
 				return {"handled": true, "tool": selected_tool_id, "unlock_leader_skill": String(b.get("skill_id", ""))}
 			if bkind == "select_research":
@@ -699,3 +720,49 @@ func handle_click(
 			selected_tool_id = "" if selected_tool_id == tid else tid
 			return {"handled": true, "tool": selected_tool_id}
 	return {"handled": false, "tool": selected_tool_id}
+
+
+func draw_skin_button_and_picker(
+	canvas: CanvasItem,
+	font: Font,
+	viewport_size: Vector2,
+	colonists: Array[ColonistPawn],
+	x: float,
+	bar_y: float,
+	btn_h: float
+) -> void:
+	var skin_rect := Rect2(x, bar_y, 68.0, btn_h)
+	canvas.draw_rect(skin_rect, Color(0.20, 0.14, 0.26, 0.95) if show_skin_picker else Color(0.06, 0.09, 0.10, 0.92))
+	canvas.draw_rect(skin_rect, Color("e6a952") if show_skin_picker else Color(0.55, 0.65, 0.62, 0.55), false, 1.2)
+	canvas.draw_string(font, skin_rect.position + Vector2(10, 19), "Skin", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("f5d27a") if show_skin_picker else Color("f4f1de"))
+	_button_rects.append({"rect": skin_rect, "kind": "skin_toggle"})
+
+	if not show_skin_picker:
+		return
+	var active_skin := "human_1"
+	for cp_s: ColonistPawn in colonists:
+		if cp_s != null and cp_s.is_selected:
+			active_skin = cp_s.skin_id
+			break
+	var sy := bar_y - 74.0
+	var total_w := float(SKIN_OPTIONS.size()) * 72.0 - 6.0
+	var sx := clampf(skin_rect.end.x - total_w, 16.0, maxf(16.0, viewport_size.x - total_w - 16.0))
+	for sk: Array in SKIN_OPTIONS:
+		var sid := String(sk[0])
+		var slabel := String(sk[1])
+		var s_rect := Rect2(sx, sy, 66.0, 68.0)
+		var is_act := (active_skin == sid)
+		canvas.draw_rect(s_rect, Color(0.14, 0.18, 0.20, 0.96) if is_act else Color(0.05, 0.07, 0.09, 0.92))
+		canvas.draw_rect(s_rect, Color("ffd34d") if is_act else Color(0.55, 0.65, 0.62, 0.55), false, 1.5 if is_act else 1.0)
+		var icon_rect := Rect2(sx + 13.0, sy + 6.0, 40.0, 40.0)
+		if (sid.begins_with("chibi_") or sid.begins_with("human_")) and ("player_textures" in canvas):
+			var stex := (canvas.player_textures as Dictionary).get("%s_idle_0" % sid, null) as Texture2D
+			if stex != null:
+				canvas.draw_texture_rect(stex, icon_rect, false)
+		else:
+			var dtex := ((canvas.player_textures as Dictionary).get("player_front_idle.png", null) if ("player_textures" in canvas) else null) as Texture2D
+			if dtex != null:
+				canvas.draw_texture_rect_region(dtex, icon_rect, Rect2(14.0, 8.0, 36.0, 44.0))
+		canvas.draw_string(font, Vector2(sx + 8.0, sy + 61.0), slabel, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("ffd34d") if is_act else Color("f4f1de"))
+		_button_rects.append({"rect": s_rect, "kind": "select_skin", "skin_id": sid, "label": slabel})
+		sx += 72.0
