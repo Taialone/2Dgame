@@ -349,18 +349,28 @@ static func draw_iso_actor_entry(map: Node2D, entry: Dictionary) -> void:
 		map.draw_rect(Rect2(bbx, bby, bbw, 3.5 * float(map.zoom_level)), Color(0.1, 0.1, 0.1, 0.9))
 		map.draw_rect(Rect2(bbx, bby, bbw * float(bhp) / float(bmax), 3.5 * float(map.zoom_level)), Color("e6a952"))
 		return
-	var dir_name := "side"
-	if absf(z_scr_dir.x) < absf(z_scr_dir.y) * 0.82:
-		dir_name = "front" if z_scr_dir.y > 0.0 else "back"
-	var speed_rate := 7.0 if String(z["state"]) == "chase" else 4.0
-	var frame := int(floor(map.elapsed * speed_rate + float(idx) * 0.43)) % 2
-	var tex_name := "zombie_%d_%s_%d.png" % [int(z["variant"]), dir_name, frame]
-	var tex := map.zombie_textures.get(tex_name, null) as Texture2D
-	if tex != null:
-		var flip := (dir_name == "side" and z_scr_dir.x < 0.0)
-		draw_flipped_actor_tex(map, tex, z_scr, flip)
+	var z_variant := (absi(int(z.get("variant", 0))) % 3) + 1
+	var z_state := String(z.get("state", "idle"))
+	var z_seq := "walk" if (z_state == "chase" or z_state == "wander") else ("slash" if z_state == "attack" else "idle")
+	var z_cnt := 8 if z_seq == "walk" else 6
+	var z_fps := 12.0 if z_state == "chase" else (8.0 if z_seq == "walk" else 6.0)
+	var z_fi := int(floor(float(map.elapsed) * z_fps + float(idx) * 1.37)) % z_cnt
+	var z_ctex := map.player_textures.get("chibi_%d_%s_%d" % [z_variant, z_seq, z_fi], null) as Texture2D
+	if z_ctex != null:
+		_draw_chibi_tex(map, z_ctex, z_scr, z_scr_dir.x < -0.02)
 	else:
-		map.draw_circle(z_scr, 4.0 * map.zoom_level, Color("6ca868"))
+		var dir_name := "side"
+		if absf(z_scr_dir.x) < absf(z_scr_dir.y) * 0.82:
+			dir_name = "front" if z_scr_dir.y > 0.0 else "back"
+		var speed_rate := 7.0 if z_state == "chase" else 4.0
+		var frame := int(floor(map.elapsed * speed_rate + float(idx) * 0.43)) % 2
+		var tex_name := "zombie_%d_%s_%d.png" % [int(z["variant"]), dir_name, frame]
+		var tex := map.zombie_textures.get(tex_name, null) as Texture2D
+		if tex != null:
+			var flip := (dir_name == "side" and z_scr_dir.x < 0.0)
+			draw_flipped_actor_tex(map, tex, z_scr, flip)
+		else:
+			map.draw_circle(z_scr, 4.0 * map.zoom_level, Color("6ca868"))
 
 	var zhp := int(z["hp"])
 	if zhp < WorldZombieManager.ZOMBIE_MAX_HP:
