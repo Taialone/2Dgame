@@ -427,29 +427,29 @@ func _generate_asia_proc_chunk(key: ChunkKey, cid: int) -> ChunkData:
 	if density == "urban":
 		if posmod(cx, 2) == 0:
 			for ly in ChunkData.SIZE:
-				for lx in range(29, 35):
+				for lx in range(28, 36):
 					chunk.set_tile(lx, ly, LAND_KIND.ROAD)
 		if posmod(cy, 2) == 0:
-			for ly in range(29, 35):
+			for ly in range(28, 36):
 				for lx in ChunkData.SIZE:
 					chunk.set_tile(lx, ly, LAND_KIND.ROAD)
 	elif density == "town":
 		if posmod(cx, 3) == 0:
 			for ly in ChunkData.SIZE:
-				for lx in range(30, 34):
+				for lx in range(29, 35):
 					chunk.set_tile(lx, ly, LAND_KIND.ROAD)
 		if posmod(cy, 3) == 0:
-			for ly in range(30, 34):
+			for ly in range(29, 35):
 				for lx in ChunkData.SIZE:
 					chunk.set_tile(lx, ly, LAND_KIND.ROAD)
 	else:
 		# Trans-Asian highway network & biome trees
 		if posmod(cx, 20) == 0:
 			for ly in ChunkData.SIZE:
-				for lx in range(30, 34):
+				for lx in range(29, 35):
 					chunk.set_tile(lx, ly, LAND_KIND.ROAD)
 		if posmod(cy, 20) == 0:
-			for ly in range(30, 34):
+			for ly in range(29, 35):
 				for lx in ChunkData.SIZE:
 					chunk.set_tile(lx, ly, LAND_KIND.ROAD)
 
@@ -554,6 +554,8 @@ func _rasterize_affine(
 ) -> void:
 	var kind := raw[offset]
 	var radius := maxf(0.72, raw[offset + 1] * 0.5)
+	if kind == 1 or kind == 3:
+		radius = maxf(2.2, float(raw[offset + 1]) * 0.85)
 	var n := raw.decode_u32(offset + 4)
 	var coords := PackedVector2Array()
 	coords.resize(n)

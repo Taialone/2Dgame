@@ -98,6 +98,12 @@ static func bake_chunk_gpu_cache(map: Node2D, chunk: ChunkData, rot: int, rev: i
 	var obj_extra_draws: Array[Dictionary] = []
 	var obj_atlas_draws: Array[Dictionary] = []
 	var obj_scenery_draws: Array[Dictionary] = []
+	var obj_evergreen_draws: Array[Dictionary] = []
+	var obj_berry_draws: Array[Dictionary] = []
+	var obj_boulder_draws: Array[Dictionary] = []
+	var evergreen_tex: Texture2D = IsoConst.get_evergreen_tree_tex()
+	var berry_tex: Texture2D = IsoConst.get_berry_bush_tex()
+	var boulder_tex: Texture2D = IsoConst.get_boulder_tex()
 	var occluders: Dictionary = {}
 	var has_water := false
 
@@ -143,8 +149,13 @@ static func bake_chunk_gpu_cache(map: Node2D, chunk: ChunkData, rot: int, rev: i
 			var g_idx := 8
 			if sid != "":
 				g_idx = 0
-				if sid == "wood_floor" and map.colony_atlas_tex != null:
-					ground_colony_rects.append(dst)
+				if sid == "wood_floor":
+					if not TurfRenderer.append_tile(turf_batch, TurfRenderer.ZONE_WOOD_FLOOR, lx, ly, tx, ty, rot):
+						if map.colony_atlas_tex != null:
+							ground_colony_rects.append(dst)
+						else:
+							ground_atlas_rects.append(dst)
+							ground_atlas_src.append(IsoConst.GROUND_RECTS[g_idx])
 				else:
 					ground_atlas_rects.append(dst)
 					ground_atlas_src.append(IsoConst.GROUND_RECTS[g_idx])
@@ -187,12 +198,33 @@ static func bake_chunk_gpu_cache(map: Node2D, chunk: ChunkData, rot: int, rev: i
 				ChunkData.TileType.BRIDGE:
 					g_idx = 7
 
-			if t == ChunkData.TileType.FLOOR and map.colony_atlas_tex != null and c_overrides.has(local_idx):
-				ground_colony_rects.append(dst)
-			elif t == ChunkData.TileType.GRASS and TurfRenderer.append_tile(turf_batch, TurfRenderer.classify_zone(grid_chunks, chunk.key.cx - 1, chunk.key.cx + 1, chunk.key.cy - 1, chunk.key.cy + 1, 3, tx, ty), lx, ly, tx, ty, rot):
-				if not tree_here and not stump_here and (tile_h % 13) == 0:
-					ground_atlas_rects.append(dst)
-					ground_atlas_src.append(IsoConst.OBJ_RECTS[7])
+			if t == ChunkData.TileType.FLOOR:
+				if not TurfRenderer.append_tile(turf_batch, TurfRenderer.ZONE_WOOD_FLOOR, lx, ly, tx, ty, rot):
+					if map.colony_atlas_tex != null and c_overrides.has(local_idx):
+						ground_colony_rects.append(dst)
+					else:
+						ground_atlas_rects.append(dst)
+						ground_atlas_src.append(IsoConst.GROUND_RECTS[g_idx])
+			elif t == ChunkData.TileType.GRASS:
+				var t_zone := TurfRenderer.classify_zone(grid_chunks, chunk.key.cx - 1, chunk.key.cx + 1, chunk.key.cy - 1, chunk.key.cy + 1, 3, tx, ty)
+				if TurfRenderer.append_tile(turf_batch, t_zone, lx, ly, tx, ty, rot):
+					if not tree_here and not stump_here and t_zone != TurfRenderer.ZONE_CONCRETE:
+						if (tile_h % 19) == 0:
+							if berry_tex != null:
+								var bw := 56.0
+								var bh := 47.0
+								var bdst := Rect2(dst_pos + Vector2((IsoConst.CELL_W - bw) * 0.5, IsoConst.DIAMOND_ANCHOR_Y + 8.0 - bh), Vector2(bw, bh))
+								obj_berry_draws.append({"dst": bdst})
+							else:
+								ground_atlas_rects.append(dst)
+								ground_atlas_src.append(IsoConst.OBJ_RECTS[7])
+						elif (tile_h % 43) == 0 and boulder_tex != null:
+							var rw := 66.0
+							var rh := 53.0
+							var rdst := Rect2(dst_pos + Vector2((IsoConst.CELL_W - rw) * 0.5, IsoConst.DIAMOND_ANCHOR_Y + 8.0 - rh), Vector2(rw, rh))
+							obj_boulder_draws.append({"dst": rdst})
+			elif t == ChunkData.TileType.ROAD and TurfRenderer.append_road_tile(turf_batch, grid_chunks, chunk.key.cx - 1, chunk.key.cx + 1, chunk.key.cy - 1, chunk.key.cy + 1, 3, lx, ly, tx, ty, rot):
+				_append_road_curbs_batched(ground_detail_batch, grid_chunks, chunk.key.cx - 1, chunk.key.cx + 1, chunk.key.cy - 1, chunk.key.cy + 1, 3, float(lx), float(ly), tx, ty, rot)
 			else:
 				ground_atlas_rects.append(dst)
 				ground_atlas_src.append(IsoConst.GROUND_RECTS[g_idx])
@@ -205,18 +237,26 @@ static func bake_chunk_gpu_cache(map: Node2D, chunk: ChunkData, rot: int, rev: i
 					_append_water_shore_batched(ground_detail_batch, grid_chunks, chunk.key.cx - 1, chunk.key.cx + 1, chunk.key.cy - 1, chunk.key.cy + 1, 3, float(lx), float(ly), tx, ty, rot)
 
 			if tree_here:
-				var species: int = (tile_h >> 8) % 3
-				if species > 0:
-					var tw := IsoConst.CELL_W * IsoConst.TREE_SCENERY_SCALE
-					var th := IsoConst.SCENERY_HEIGHT * IsoConst.TREE_SCENERY_SCALE
-					var tdst_s := Rect2(dst_pos + Vector2((IsoConst.CELL_W - tw) * 0.5, IsoConst.CELL_H - th), Vector2(tw, th))
-					obj_scenery_draws.append({"dst": tdst_s, "src": Rect2((3 + species) * IsoConst.CELL_W, 0, IsoConst.CELL_W, IsoConst.SCENERY_HEIGHT)})
-					occluders[Vector2i(tx, ty)] = {"tx": tx, "ty": ty, "lx": lx, "ly": ly, "kind": "tree_scenery", "species": 3 + species}
+				if evergreen_tex != null:
+					var scale_var := 0.88 + float((tile_h >> 4) % 25) * 0.01
+					var tw := 96.0 * scale_var
+					var th := 169.0 * scale_var
+					var tdst_e := Rect2(dst_pos + Vector2((IsoConst.CELL_W - tw) * 0.5, IsoConst.DIAMOND_ANCHOR_Y + 6.0 - th), Vector2(tw, th))
+					obj_evergreen_draws.append({"dst": tdst_e})
+					occluders[Vector2i(tx, ty)] = {"tx": tx, "ty": ty, "lx": lx, "ly": ly, "kind": "tree_evergreen", "scale": scale_var}
 				else:
-					var tsize := tile_size * IsoConst.TREE_ATLAS_SCALE
-					var tdst := Rect2(dst_pos + Vector2((IsoConst.CELL_W - tsize.x) * 0.5, IsoConst.CELL_H - tsize.y), tsize)
-					obj_atlas_draws.append({"dst": tdst, "src": IsoConst.OBJ_RECTS[5]})
-					occluders[Vector2i(tx, ty)] = {"tx": tx, "ty": ty, "lx": lx, "ly": ly, "kind": "tree_atlas"}
+					var species: int = (tile_h >> 8) % 3
+					if species > 0:
+						var tw := IsoConst.CELL_W * IsoConst.TREE_SCENERY_SCALE
+						var th := IsoConst.SCENERY_HEIGHT * IsoConst.TREE_SCENERY_SCALE
+						var tdst_s := Rect2(dst_pos + Vector2((IsoConst.CELL_W - tw) * 0.5, IsoConst.CELL_H - th), Vector2(tw, th))
+						obj_scenery_draws.append({"dst": tdst_s, "src": Rect2((3 + species) * IsoConst.CELL_W, 0, IsoConst.CELL_W, IsoConst.SCENERY_HEIGHT)})
+						occluders[Vector2i(tx, ty)] = {"tx": tx, "ty": ty, "lx": lx, "ly": ly, "kind": "tree_scenery", "species": 3 + species}
+					else:
+						var tsize := tile_size * IsoConst.TREE_ATLAS_SCALE
+						var tdst := Rect2(dst_pos + Vector2((IsoConst.CELL_W - tsize.x) * 0.5, IsoConst.CELL_H - tsize.y), tsize)
+						obj_atlas_draws.append({"dst": tdst, "src": IsoConst.OBJ_RECTS[5]})
+						occluders[Vector2i(tx, ty)] = {"tx": tx, "ty": ty, "lx": lx, "ly": ly, "kind": "tree_atlas"}
 			elif stump_here:
 				obj_atlas_draws.append({"dst": dst, "src": IsoConst.OBJ_RECTS[6]})
 			elif t == ChunkData.TileType.WALL or t == ChunkData.TileType.DOOR_CLOSED or t == ChunkData.TileType.DOOR_OPEN:
@@ -265,6 +305,18 @@ static func bake_chunk_gpu_cache(map: Node2D, chunk: ChunkData, rot: int, rev: i
 		var scen_rid: RID = IsoConst.SCENERY.get_rid()
 		for od_s: Dictionary in obj_scenery_draws:
 			RenderingServer.canvas_item_add_texture_rect_region(obj_rid, od_s["dst"], scen_rid, od_s["src"])
+	if evergreen_tex != null and not obj_evergreen_draws.is_empty():
+		var eg_rid: RID = evergreen_tex.get_rid()
+		for od_eg: Dictionary in obj_evergreen_draws:
+			RenderingServer.canvas_item_add_texture_rect(obj_rid, od_eg["dst"], eg_rid)
+	if berry_tex != null and not obj_berry_draws.is_empty():
+		var br_rid: RID = berry_tex.get_rid()
+		for od_br: Dictionary in obj_berry_draws:
+			RenderingServer.canvas_item_add_texture_rect(obj_rid, od_br["dst"], br_rid)
+	if boulder_tex != null and not obj_boulder_draws.is_empty():
+		var bd_rid: RID = boulder_tex.get_rid()
+		for od_bd: Dictionary in obj_boulder_draws:
+			RenderingServer.canvas_item_add_texture_rect(obj_rid, od_bd["dst"], bd_rid)
 
 	var furn_prop_draws: Array[Dictionary] = []
 	var furn_extra_draws: Array[Dictionary] = []

@@ -578,6 +578,14 @@ static func draw_isometric_atlas(
 						BuildingRenderer.draw_connected_wall_tile(map, false, map, ot.x, ot.y, String(o_info["sid"]), int(o_info["mask"]), cam_local, center_px, origin_e_m, origin_n_m, zoom, 0.28)
 					elif okind == "door":
 						BuildingRenderer.draw_connected_door_tile(map, false, map, ot.x, ot.y, bool(o_info["open"]), String(o_info["sid"]), int(o_info["mask"]), cam_local, center_px, origin_e_m, origin_n_m, zoom, 0.28)
+					elif okind == "tree_evergreen":
+						var eg_tex := IsoConst.get_evergreen_tree_tex()
+						if eg_tex != null:
+							var scale_var := float(o_info.get("scale", 1.0))
+							var tw := 96.0 * zoom * scale_var
+							var th := 169.0 * zoom * scale_var
+							var tdst_e := Rect2(o_rect.position + Vector2((size_px.x - tw) * 0.5, (IsoConst.DIAMOND_ANCHOR_Y + 6.0) * zoom - th), Vector2(tw, th))
+							map.draw_texture_rect(eg_tex, tdst_e, false, Color(1.0, 1.0, 1.0, 0.36))
 					elif okind == "tree_scenery":
 						var tree_w := size_px.x * IsoConst.TREE_SCENERY_SCALE
 						var tree_h := IsoConst.SCENERY_HEIGHT * zoom * IsoConst.TREE_SCENERY_SCALE

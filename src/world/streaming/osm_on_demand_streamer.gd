@@ -272,13 +272,13 @@ static func parse_overpass_json(json_text: String, metadata: Dictionary) -> Dict
 			kind = "road"
 			var hw := String(tags.get("highway", ""))
 			if hw in ["motorway", "trunk", "primary"]:
-				width_m = 6
+				width_m = 10
 			elif hw in ["secondary", "tertiary"]:
-				width_m = 4
+				width_m = 8
 			elif hw in ["footway", "path", "cycleway", "pedestrian"]:
-				width_m = 2
+				width_m = 4
 			else:
-				width_m = 3
+				width_m = 6
 		elif String(tags.get("natural", "")) == "water" or tags.has("waterway"):
 			kind = "water"
 			width_m = 6 if String(tags.get("waterway", "")) == "river" else 3
@@ -327,6 +327,7 @@ static func parse_overpass_json(json_text: String, metadata: Dictionary) -> Dict
 				"id": int(el.get("id", 0)),
 				"kind": kind,
 				"w": width_m,
+				"v": 2,
 				"pts": pts,
 			})
 	return {"elements": out_elems, "empty": out_elems.is_empty()}
@@ -374,9 +375,19 @@ static func rasterize_osm_chunk(key: ChunkKey, elements: Array) -> ChunkData:
 		else:
 			_stroke_polyline(chunk, x0, y0, pts, int(el.get("w", 3)), LAND_KIND.WATER, false)
 
-	# 3. Roads (auto bridge over water)
+	# 3. Roads (auto bridge over water; upgrade legacy cached widths)
 	for el: Dictionary in roads:
-		_stroke_polyline(chunk, x0, y0, el["pts"] as Array, int(el.get("w", 3)), LAND_KIND.ROAD, true)
+		var rw := int(el.get("w", 6))
+		if not el.has("v"):
+			if rw <= 2:
+				rw = 4
+			elif rw == 3:
+				rw = 6
+			elif rw == 4:
+				rw = 8
+			elif rw >= 5:
+				rw = 10
+		_stroke_polyline(chunk, x0, y0, el["pts"] as Array, rw, LAND_KIND.ROAD, true)
 
 	# 4. Buildings (1m road buffer + grid-aligned building massing + road-facing doors)
 	if not buildings.is_empty():

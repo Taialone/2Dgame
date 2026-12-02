@@ -1,0 +1,85 @@
+{
+	"props": [
+		{
+			"file": "props/prop_evergreen_tree.png",
+			"size": [
+				219,
+				386
+			]
+		},
+		{
+			"file": "props/prop_boulder.png",
+			"size": [
+				197,
+				158
+			]
+		},
+		{
+			"file": "props/prop_berry_bush.png",
+			"size": [
+				184,
+				153
+			]
+		},
+		{
+			"file": "props/prop_wooden_shack.png",
+			"size": [
+				236,
+				253
+			]
+		},
+		{
+			"file": "props/prop_wooden_fence.png",
+			"size": [
+				231,
+				170
+			]
+		},
+		{
+			"file": "props/prop_stone_wall.png",
+			"size": [
+				248,
+				168
+			]
+		}
+	],
+	"source_sheet": "C:/Users/gkgam/.gemini/antigravity/brain/3b0ff91e-8287-44eb-b698-e96047422c40/.user_uploaded/media_1796185504300_8213a465.jpg",
+	"theme": "dst_classic",
+	"turf": [
+		{
+			"file": "turf/turf_grass.png",
+			"size": [
+				181,
+				207
+			]
+		},
+		{
+			"file": "turf/turf_cobblestone.png",
+			"size": [
+				203,
+				172
+			]
+		},
+		{
+			"file": "turf/turf_muddy_trail.png",
+			"size": [
+				180,
+				168
+			]
+		},
+		{
+			"file": "turf/turf_cracked_stone.png",
+			"size": [
+				199,
+				174
+			]
+		},
+		{
+			"file": "turf/turf_wood_planks.png",
+			"size": [
+				176,
+				168
+			]
+		}
+	]
+}

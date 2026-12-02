@@ -217,18 +217,36 @@ static func draw_supermarket_isolated_interior(
 	var fcol_a := Color("8a8d86") if is_sm_apoc else (Color("e4e9ee") if use_cool_floor else Color("d8d0c2"))
 	var fcol_b := Color("7d8179") if is_sm_apoc else (Color("d6dde4") if use_cool_floor else Color("cec5b5"))
 
-	# Draw clean interior floor tiles inside the isolated building room
+	# Draw clean interior floor tiles inside the isolated building room (including under walls so no void gap shows)
+	var wood_tex: Texture2D = IsoConst.get_dst_wood_planks_tex()
 	for ty in range(y0, y1):
 		for tx in range(x0, x1):
 			var t := streamer.get_tile_at(rid, tx, ty, floor_id)
-			if t == ChunkData.TileType.FLOOR or t == ChunkData.TileType.DOOR_OPEN or t == ChunkData.TileType.DOOR_CLOSED or t == ChunkData.TileType.CRATE:
+			var is_door := (t == ChunkData.TileType.DOOR_OPEN or t == ChunkData.TileType.DOOR_CLOSED)
+			if t == ChunkData.TileType.FLOOR or t == ChunkData.TileType.CRATE or is_door:
 				var p0: Vector2 = map._world_m_to_screen(Vector2(float(tx) - origin_e_m, float(ty) - origin_n_m), cam_local, center_px)
 				var p1: Vector2 = map._world_m_to_screen(Vector2(float(tx + 1) - origin_e_m, float(ty) - origin_n_m), cam_local, center_px)
 				var p2: Vector2 = map._world_m_to_screen(Vector2(float(tx + 1) - origin_e_m, float(ty + 1) - origin_n_m), cam_local, center_px)
 				var p3: Vector2 = map._world_m_to_screen(Vector2(float(tx) - origin_e_m, float(ty + 1) - origin_n_m), cam_local, center_px)
-				var is_damp := is_sm_apoc and (tx <= 2 or ty <= 2 or ty >= y1 - 3) and ((tx * 7 + ty * 13) % 7 == 0)
-				var fcol := Color("6c7068") if is_damp else (fcol_a if ((tx + ty) & 1) == 0 else fcol_b)
-				map.draw_colored_polygon(PackedVector2Array([p0, p1, p2, p3]), fcol)
+				if is_door:
+					map.draw_colored_polygon(PackedVector2Array([p0, p1, p2, p3]), Color("757168"))
+				elif wood_tex != null:
+					var qx := float(tx & 3) * 0.25
+					var qy := float(3 - (ty & 3)) * 0.25
+					var u0 := qx
+					var u1 := qx + 0.25
+					var v0 := qy + 0.25
+					var v1 := qy
+					map.draw_polygon(
+						PackedVector2Array([p0, p1, p2, p3]),
+						PackedColorArray([Color.WHITE, Color.WHITE, Color.WHITE, Color.WHITE]),
+						PackedVector2Array([Vector2(u0, v0), Vector2(u1, v0), Vector2(u1, v1), Vector2(u0, v1)]),
+						wood_tex
+					)
+				else:
+					var is_damp := is_sm_apoc and (tx <= 2 or ty <= 2 or ty >= y1 - 3) and ((tx * 7 + ty * 13) % 7 == 0)
+					var fcol := Color("6c7068") if is_damp else (fcol_a if ((tx + ty) & 1) == 0 else fcol_b)
+					map.draw_colored_polygon(PackedVector2Array([p0, p1, p2, p3]), fcol)
 
 	if is_sm_apoc:
 		var back_walls: Array[Vector2i] = []
