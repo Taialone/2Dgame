@@ -6,7 +6,7 @@ extends RefCounted
 const Exploration = preload("res://src/colony/director/colony_exploration.gd")
 
 const TOPDOWN_COLORS: Array[Color] = [
-	Color("283b2c"), # GRASS
+	Color("5d6145"), # GRASS (blighted_grass)
 	Color("434a4b"), # ROAD
 	Color("20475c"), # WATER
 	Color("7d6245"), # BRIDGE

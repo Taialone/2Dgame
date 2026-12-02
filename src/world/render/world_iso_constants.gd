@@ -15,10 +15,19 @@ const TREE_ATLAS_SCALE := 1.0
 const TREE_SCENERY_SCALE := 1.0
 const SUPERMARKET_YARD_PATH := "res://assets/pixel/buildings/supermarket_yard.png"
 const SUPERMARKET_BUILDING_PATH := "res://assets/pixel/buildings/supermarket_building.png"
+const BLIGHTED_GRASS_TURF_PATH := "res://assets/material_tileset/zombie_apocalypse/turf/turf_blighted_grass.png"
+const MUDDY_TRACKS_TURF_PATH := "res://assets/material_tileset/zombie_apocalypse/turf/turf_muddy_tracks.png"
+const STAINED_CONCRETE_TURF_PATH := "res://assets/material_tileset/zombie_apocalypse/turf/turf_stained_concrete.png"
 static var _sm_yard_tex: Texture2D = null
 static var _sm_yard_loaded: bool = false
 static var _sm_bld_tex: Texture2D = null
 static var _sm_bld_loaded: bool = false
+static var _blighted_grass_tex: Texture2D = null
+static var _blighted_grass_loaded: bool = false
+static var _muddy_tracks_tex: Texture2D = null
+static var _muddy_tracks_loaded: bool = false
+static var _stained_concrete_tex: Texture2D = null
+static var _stained_concrete_loaded: bool = false
 
 
 const GROUND_RECTS: Array[Rect2] = [
@@ -101,6 +110,27 @@ static func get_supermarket_yard_tex() -> Texture2D:
 		_sm_yard_loaded = true
 		_sm_yard_tex = _load_tex_with_fallback(SUPERMARKET_YARD_PATH)
 	return _sm_yard_tex
+
+
+static func get_blighted_grass_tex() -> Texture2D:
+	if not _blighted_grass_loaded:
+		_blighted_grass_loaded = true
+		_blighted_grass_tex = _load_tex_with_fallback(BLIGHTED_GRASS_TURF_PATH)
+	return _blighted_grass_tex
+
+
+static func get_muddy_tracks_tex() -> Texture2D:
+	if not _muddy_tracks_loaded:
+		_muddy_tracks_loaded = true
+		_muddy_tracks_tex = _load_tex_with_fallback(MUDDY_TRACKS_TURF_PATH)
+	return _muddy_tracks_tex
+
+
+static func get_stained_concrete_tex() -> Texture2D:
+	if not _stained_concrete_loaded:
+		_stained_concrete_loaded = true
+		_stained_concrete_tex = _load_tex_with_fallback(STAINED_CONCRETE_TURF_PATH)
+	return _stained_concrete_tex
 
 
 static func get_supermarket_building_tex() -> Texture2D:

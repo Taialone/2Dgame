@@ -6,6 +6,7 @@ const IsoConst = preload("res://src/world/render/world_iso_constants.gd")
 const BuildingRenderer = preload("res://src/world/render/world_building_renderer.gd")
 const CountryStyle = preload("res://src/world/render/country_building_style.gd")
 const Exploration = preload("res://src/colony/director/colony_exploration.gd")
+const TurfRenderer = preload("res://src/world/render/world_turf_renderer.gd")
 
 
 static func build_chunk_tiles_grid(map: Node2D, min_cx: int, max_cx: int, min_cy: int, max_cy: int) -> Array[PackedByteArray]:
@@ -79,6 +80,7 @@ static func bake_chunk_gpu_cache(map: Node2D, chunk: ChunkData, rot: int, rev: i
 	var ground_atlas_rects: Array[Rect2] = []
 	var ground_atlas_src: Array[Rect2] = []
 	var ground_colony_rects: Array[Rect2] = []
+	var turf_batch := TurfRenderer.new_batch()
 	var ground_detail_batch := BuildingRenderer.new_batch()
 	var wall_batch := BuildingRenderer.new_batch()
 	var style_id := CountryStyle.resolve_country_code(chunk.source_id)
@@ -187,6 +189,10 @@ static func bake_chunk_gpu_cache(map: Node2D, chunk: ChunkData, rot: int, rev: i
 
 			if t == ChunkData.TileType.FLOOR and map.colony_atlas_tex != null and c_overrides.has(local_idx):
 				ground_colony_rects.append(dst)
+			elif t == ChunkData.TileType.GRASS and TurfRenderer.append_tile(turf_batch, TurfRenderer.classify_zone(grid_chunks, chunk.key.cx - 1, chunk.key.cx + 1, chunk.key.cy - 1, chunk.key.cy + 1, 3, tx, ty), lx, ly, tx, ty, rot):
+				if not tree_here and not stump_here and (tile_h % 13) == 0:
+					ground_atlas_rects.append(dst)
+					ground_atlas_src.append(IsoConst.OBJ_RECTS[7])
 			else:
 				ground_atlas_rects.append(dst)
 				ground_atlas_src.append(IsoConst.GROUND_RECTS[g_idx])
@@ -233,6 +239,7 @@ static func bake_chunk_gpu_cache(map: Node2D, chunk: ChunkData, rot: int, rev: i
 			elif t == ChunkData.TileType.CRATE:
 				obj_atlas_draws.append({"dst": dst, "src": IsoConst.OBJ_RECTS[3]})
 
+	TurfRenderer.flush_batch(ground_rid, turf_batch)
 	var atlas_rid: RID = map.atlas_tex.get_rid()
 	for gi in ground_atlas_rects.size():
 		RenderingServer.canvas_item_add_texture_rect_region(ground_rid, ground_atlas_rects[gi], atlas_rid, ground_atlas_src[gi])
