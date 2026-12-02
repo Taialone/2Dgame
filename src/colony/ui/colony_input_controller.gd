@@ -26,11 +26,18 @@ static func enter_field_mode(map: Node2D) -> void:
 	map.colony_hud.selected_tool_id = ""
 	map.colony_hud.show_people_tab = false
 	map.placement = ""
+	map.commander_mode = false
+	map.direct_control_pawn_id = ""
 	var ldr := Leadership.find_leader(map.colonists)
 	if ldr != null:
 		ldr.set_meta("lock_player_only", true)
-	if not map.commander_mode:
-		toggle_commander_mode(map)
+		for c_p: ColonistPawn in map.colonists:
+			c_p.is_selected = false
+		ldr.is_selected = true
+		ldr.player_controlled = true
+		map.pawn = ldr
+		map._focus_camera(ldr.pos)
+	map.last_event_msg = GameI18n.t("msg_field_mode")
 	map.queue_redraw()
 
 
@@ -42,15 +49,13 @@ static func toggle_commander_overlay(map: Node2D) -> void:
 	if map.colony_hud.commander_overlay_open:
 		if map.commander_mode:
 			toggle_commander_mode(map)
-		map.last_event_msg = "Commander Overlay [B]: Build · Claim · Demolish · People · Esc to return"
+		map.last_event_msg = GameI18n.t("msg_commander_mode")
 	else:
 		map.colony_hud.active_category = ColonyHud.ArchitectCategory.NONE
 		map.colony_hud.selected_tool_id = ""
 		map.colony_hud.show_people_tab = false
 		map.placement = ""
-		if not map.commander_mode:
-			toggle_commander_mode(map)
-		map.last_event_msg = "Field Mode: WASD Move · LMB Attack · E Interact · Q Escort · B Commander"
+		map.last_event_msg = GameI18n.t("msg_field_mode")
 	map.queue_redraw()
 
 

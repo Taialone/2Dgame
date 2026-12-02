@@ -40,7 +40,7 @@ const STRINGS: Dictionary = {
 		"hud_settings": "Settings",
 		"hud_save": "Save",
 		"hud_load": "Load",
-		"msg_field_mode": "Field Mode: WASD Move · LMB Attack · E Interact · Q Escort · B Commander · Esc Menu",
+		"msg_field_mode": "Field Mode: Right-Click Move/Order · Left-Click Select · WASD Camera · E Interact · Q Escort · B Commander · Esc Menu",
 		"msg_commander_mode": "Commander Overlay [B]: Build · Claim · Demolish · People · Esc to return",
 	},
 	"vi": {
@@ -75,7 +75,7 @@ const STRINGS: Dictionary = {
 		"hud_settings": "Cài Đặt",
 		"hud_save": "Lưu",
 		"hud_load": "Tải",
-		"msg_field_mode": "Field Mode: WASD Di chuyển · Chuột trái Đánh · E Tương tác · Q Hộ tống · B Chỉ huy · Esc Menu",
+		"msg_field_mode": "Điều Khiển Chuột: Chuột phải Di chuyển/Lệnh · Chuột trái Chọn · WASD Camera · E Tương tác · Q Hộ tống · B Chỉ huy · Esc Menu",
 		"msg_commander_mode": "Bảng Chỉ Huy [B]: Xây Nhà · Chiếm Nhà · Phá Dỡ · Nhân Sự · Esc để quay lại",
 	},
 }
