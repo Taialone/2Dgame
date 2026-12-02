@@ -1,0 +1,91 @@
+{
+	"palette": {
+		"asphalt": "#434544",
+		"blighted_grass": "#5d6145",
+		"concrete": "#7a7974",
+		"cracked_earth": "#7c6d53",
+		"dark_blood_stain": "#4d231a",
+		"ink_outline": "#121312",
+		"road_stripe_yellow": "#a48f3d",
+		"rust_stain": "#7a3f26",
+		"rusted_tin": "#5e6461",
+		"sandbag": "#8b8165",
+		"weathered_wood": "#6c583e"
+	},
+	"props": [
+		{
+			"file": "props/prop_dead_tree.png",
+			"size": [
+				260,
+				344
+			]
+		},
+		{
+			"file": "props/prop_wrecked_car.png",
+			"size": [
+				275,
+				262
+			]
+		},
+		{
+			"file": "props/prop_barbed_barricade.png",
+			"size": [
+				276,
+				207
+			]
+		},
+		{
+			"file": "props/prop_sandbag_wall.png",
+			"size": [
+				275,
+				246
+			]
+		},
+		{
+			"file": "props/prop_boarded_shack.png",
+			"size": [
+				250,
+				323
+			]
+		}
+	],
+	"source_sheet": "C:/Users/gkgam/.gemini/antigravity/brain/3b0ff91e-8287-44eb-b698-e96047422c40/zombie_apocalypse_tileset_prop_sheet_1796181708286.jpg",
+	"theme": "zombie_apocalypse_dst",
+	"turf": [
+		{
+			"file": "turf/turf_blighted_grass.png",
+			"size": [
+				255,
+				283
+			]
+		},
+		{
+			"file": "turf/turf_cracked_asphalt.png",
+			"size": [
+				270,
+				255
+			]
+		},
+		{
+			"file": "turf/turf_stained_concrete.png",
+			"size": [
+				249,
+				244
+			]
+		},
+		{
+			"file": "turf/turf_muddy_tracks.png",
+			"size": [
+				273,
+				245
+			]
+		},
+		{
+			"file": "turf/turf_rusted_grating.png",
+			"size": [
+				246,
+				247
+			]
+		}
+	]
+}
