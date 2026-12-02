@@ -271,7 +271,9 @@ static func draw_join_request_notification(hud: ColonyHud,
 		return
 	var card_w := 312.0
 	var card_h := 102.0
-	hud._join_card_rect = Rect2(vp.x - card_w - 16.0, 96.0, card_w, card_h)
+	var top_y := maxf(16.0, maxf(hud._inspect_panel_rect.end.y + 8.0, hud._tracker_panel_rect.end.y + 8.0))
+	top_y = minf(top_y, maxf(16.0, vp.y - card_h - 240.0))
+	hud._join_card_rect = Rect2(vp.x - card_w - 16.0, top_y, card_w, card_h)
 	canvas.draw_rect(hud._join_card_rect, Color(0.05, 0.08, 0.10, 0.94))
 	canvas.draw_rect(hud._join_card_rect, Color("ffd34d"), false, 1.5)
 	canvas.draw_string(font, hud._join_card_rect.position + Vector2(12, 20), "SURVIVOR DISCOVERED · JOIN REQUEST", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("ffd34d"))

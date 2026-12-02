@@ -36,7 +36,8 @@ static func append_vietnamese_house_roof(
 		return
 
 	var z_top := (WBR.WALL_HEIGHT_PX - 2.0) * zoom
-	var clamped_levels := clampi(levels, 1, 2 if archetype in ["cottage_vn", "townhouse_vn", "minimart_vn", "workshop_vn", "supermarket_vn"] else 3)
+	var max_lv := 4 if archetype == "townhouse_vn" else (2 if archetype in ["cottage_vn", "minimart_vn", "workshop_vn", "supermarket_vn"] else 3)
+	var clamped_levels := clampi(levels, 1, max_lv)
 	if archetype == "cottage_vn" or archetype == "minimart_vn" or archetype == "workshop_vn":
 		clamped_levels = 1
 	var f_pal := WBR._archetype_palette(style_id, style_seed, archetype)
@@ -126,7 +127,7 @@ static func append_vietnamese_house_roof(
 		return
 
 	var use_terracotta := (forced_style == "terracotta") or (archetype != "workshop_vn" and forced_style == "" and ((absi(style_seed) % 100) < 55))
-	var is_flat_terrace := (archetype == "townhouse_vn" and (absi(style_seed) % 3) != 2) or (archetype == "" and clamped_levels >= 2 and (absi(style_seed) % 2) == 0)
+	var is_flat_terrace := (clamped_levels >= 3) or (archetype == "townhouse_vn" and (absi(style_seed) % 4) != 3) or (archetype == "" and clamped_levels >= 2 and (absi(style_seed) % 2) == 0)
 	if is_flat_terrace and forced_style == "":
 		var para_h := 5.5 * zoom
 		var flat_uv := WBR.CountryStyle.get_uv("flat_concrete", style_id)

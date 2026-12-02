@@ -252,25 +252,9 @@ static func direct_interact_nearby(map: Node2D, c_pawn: ColonistPawn) -> Diction
 			return {"ok": true, "kind": "built_door"}
 	# 6. Pick up nearby ground item into 100/type inventory (or deposit bag onto Stockpile)
 	for off: Vector2i in [Vector2i.ZERO, Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT]:
-		var items: Array = map.sim.get_ground_items_at_tile(ptile + off, fid)
-		for item: Dictionary in items:
-			var itype := String(item.get("item_type", ""))
-			var iid := String(item.get("item_id", ""))
-			var cnt := int(item.get("count", 0))
-			if itype == "" or cnt <= 0:
-				continue
-			if itype == "ammo":
-				var took_a: int = map.sim.consume_ground_item(iid, cnt)
-				c_pawn.ammo_count += took_a
-				map.last_event_msg = "%s loaded +%d ammo" % [c_pawn.display_name, took_a]
-				return {"ok": true, "kind": "pickup_ammo", "count": took_a}
-			var room: int = c_pawn.get_inventory_free(itype)
-			if room > 0:
-				var took: int = map.sim.consume_ground_item(iid, mini(cnt, room))
-				if took > 0:
-					c_pawn.add_inventory_item(itype, took)
-					map.last_event_msg = "%s stored %d %s (%d/%d)" % [c_pawn.display_name, took, itype, c_pawn.get_inventory_count(itype), ColonistPawn.MAX_PER_TYPE_INVENTORY]
-					return {"ok": true, "kind": "pickup_item", "item_type": itype, "count": took}
+		var pk_res := pickup_ground_items_at(map, c_pawn, ptile + off)
+		if bool(pk_res.get("ok", false)):
+			return pk_res
 	if not c_pawn.inventory.is_empty():
 		for off: Vector2i in [Vector2i.ZERO, Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT]:
 			var st_t := ptile + off
@@ -291,6 +275,99 @@ static func direct_interact_nearby(map: Node2D, c_pawn: ColonistPawn) -> Diction
 				return {"ok": true, "kind": "deposit_bag"}
 	map.last_event_msg = "Nothing nearby to interact with"
 	return {"ok": false}
+
+
+static func pickup_ground_items_at(map: Node2D, c_pawn: ColonistPawn, tile: Vector2i) -> Dictionary:
+	if map == null or map.sim == null or c_pawn == null or c_pawn.downed:
+		return {"ok": false}
+	var fid := c_pawn.pos.floor_id
+	var items: Array = map.sim.get_ground_items_at_tile(tile, fid)
+	var picked_any := false
+	var last_summary := ""
+	for item: Dictionary in items:
+		var itype := String(item.get("item_type", ""))
+		var iid := String(item.get("item_id", ""))
+		var cnt := int(item.get("count", 0))
+		if itype == "" or cnt <= 0:
+			continue
+		if itype == "ammo":
+			var took_a: int = map.sim.consume_ground_item(iid, cnt)
+			c_pawn.ammo_count += took_a
+			last_summary = "%s loaded +%d ammo" % [c_pawn.display_name, took_a]
+			picked_any = true
+			continue
+		var room: int = c_pawn.get_inventory_free(itype)
+		if room > 0:
+			var took: int = map.sim.consume_ground_item(iid, mini(cnt, room))
+			if took > 0:
+				c_pawn.add_inventory_item(itype, took)
+				last_summary = "%s stored %d %s in Bag (%d/%d)" % [c_pawn.display_name, took, itype, c_pawn.get_inventory_count(itype), ColonistPawn.MAX_PER_TYPE_INVENTORY]
+				picked_any = true
+	if picked_any:
+		map.last_event_msg = last_summary
+		map._refresh_window()
+		return {"ok": true, "kind": "pickup_item"}
+	return {"ok": false}
+
+
+static func try_npc_bag_pickup(map: Node2D, c_pawn: ColonistPawn, dt: float) -> bool:
+	if map == null or map.sim == null or map.zones == null or c_pawn == null:
+		return false
+	if c_pawn.is_leader or c_pawn.player_controlled or c_pawn.is_on_strike or c_pawn.downed:
+		return false
+	if c_pawn.current_job_id != "" or not c_pawn.nav_path_tiles.is_empty() or c_pawn.state != ColonistPawn.State.IDLE:
+		return false
+	if int(c_pawn.work_priorities.get("haul", 3)) <= 0 or c_pawn.has_meta("pending_pickup_tile"):
+		return false
+	var cd := float(c_pawn.get_meta("_npc_bag_cd", 0.0)) - dt
+	if cd > 0.0:
+		c_pawn.set_meta("_npc_bag_cd", cd)
+		return false
+	c_pawn.set_meta("_npc_bag_cd", 0.5)
+	if map.sim.streamer == null or map.sim.streamer.ground_items.is_empty():
+		return false
+	var fid := c_pawn.pos.floor_id
+	var pt := c_pawn.get_tile_coords()
+	var best_tile := Vector2i(2147483647, 2147483647)
+	var best_dist := 25
+	for iid: String in map.sim.streamer.ground_items.keys():
+		var item := map.sim.streamer.ground_items[iid] as Dictionary
+		if String(item.get("region_id", "")) != c_pawn.pos.region_id or int(item.get("floor_id", 0)) != fid:
+			continue
+		var itype := String(item.get("item_type", ""))
+		var cnt := int(item.get("count", 0))
+		if itype == "" or cnt <= 0:
+			continue
+		if itype != "ammo" and c_pawn.get_inventory_free(itype) <= 0:
+			continue
+		var itile := Vector2i(int(item.get("tile_x", 0)), int(item.get("tile_y", 0)))
+		if map.zones.get_zone_at(itile, fid) == ZoneManager.ZoneType.STOCKPILE and map.zones.is_item_allowed_at_stockpile(itile, itype, fid):
+			continue
+		if map.zones.find_nearest_stockpile_tile(itile, map.sim, itype, fid).x != 2147483647:
+			continue
+		var dist: int = absi(itile.x - pt.x) + absi(itile.y - pt.y)
+		if dist >= best_dist:
+			continue
+		var claimed := false
+		for other_p: ColonistPawn in map.colonists:
+			if other_p != c_pawn and other_p.has_meta("pending_pickup_tile") and (other_p.get_meta("pending_pickup_tile") as Vector2i) == itile:
+				claimed = true
+				break
+		if claimed:
+			continue
+		best_dist = dist
+		best_tile = itile
+	if best_tile.x == 2147483647:
+		return false
+	if Navigation.is_adjacent_or_on(pt, best_tile):
+		return bool(pickup_ground_items_at(map, c_pawn, best_tile).get("ok", false))
+	var path := Navigation.find_path_to_work_tile(map.sim, pt, best_tile, true, fid)
+	if path.is_empty():
+		return false
+	c_pawn.nav_path_tiles = path
+	c_pawn.state = ColonistPawn.State.MOVING
+	c_pawn.set_meta("pending_pickup_tile", best_tile)
+	return true
 
 
 static func mount_pawn_to_vehicle(map: Node2D, c_pawn: ColonistPawn, veh: Dictionary) -> void:

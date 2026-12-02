@@ -108,6 +108,7 @@ var _work_panel_rect := Rect2()
 var _factions_panel_rect := Rect2()
 var _tech_panel_rect := Rect2()
 var _inspect_panel_rect := Rect2()
+var _tracker_panel_rect := Rect2()
 var _join_card_rect := Rect2()
 var active_station_tile: Vector2i = Vector2i(2147483647, 2147483647)
 var active_station_floor: int = 0
@@ -132,7 +133,7 @@ func has_station_bills_open() -> bool:
 func is_pointer_over_ui(point: Vector2, viewport_size: Vector2) -> bool:
 	if Rect2(16, 10, 624, 40).has_point(point) or Rect2(16, 54, 610, 148).has_point(point) or Rect2(16, 208, 260, 290).has_point(point):
 		return true
-	if _inspect_panel_rect.has_point(point) or _join_card_rect.has_point(point):
+	if _inspect_panel_rect.has_point(point) or _tracker_panel_rect.has_point(point) or _join_card_rect.has_point(point):
 		return true
 	if Rect2(16.0, viewport_size.y - 62.0, maxf(0.0, viewport_size.x - 32.0), 44.0).has_point(point):
 		return true
@@ -347,7 +348,7 @@ func draw_colonist_needs(
 		return
 	if raid_alert_timer > 0.0:
 		var pulse := 0.72 + 0.25 * sin(raid_alert_timer * 8.0)
-		var pill := Rect2(viewport_size.x - 376.0, 88.0, 360.0, 28.0)
+		var pill := Rect2((viewport_size.x - 360.0) * 0.5, 16.0, 360.0, 28.0)
 		canvas.draw_rect(pill, Color(0.32, 0.07, 0.06, 0.92 * pulse))
 		canvas.draw_rect(pill, Color("e05a47"), false, 1.5)
 		canvas.draw_string(font, pill.position + Vector2(10.0, 19.0), "ZOMBIE RAID INCOMING! [R/F] Draft Defenders", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("f5d27a"))

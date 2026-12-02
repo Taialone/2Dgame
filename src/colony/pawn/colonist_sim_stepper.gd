@@ -109,6 +109,14 @@ static func step_single_colonist(map: Node2D, c_pawn: ColonistPawn, dt: float) -
 			c_pawn.clear_navigation()
 			c_pawn.state = ColonistPawn.State.IDLE
 			return
+	if c_pawn.has_meta("pending_pickup_tile"):
+		var pk_tile := c_pawn.get_meta("pending_pickup_tile") as Vector2i
+		if Navigation.is_adjacent_or_on(c_pawn.get_tile_coords(), pk_tile):
+			DirectActions.pickup_ground_items_at(map, c_pawn, pk_tile)
+			c_pawn.remove_meta("pending_pickup_tile")
+			c_pawn.clear_navigation()
+			c_pawn.state = ColonistPawn.State.IDLE
+			return
 	if not c_pawn.pending_interact_entity.is_empty():
 		var ent := c_pawn.pending_interact_entity
 		var epos := WorldPosition.from_meters(map.sim.region_id, float(int(ent.get("tile_x", 0))) + 0.5, float(int(ent.get("tile_y", 0))) + 0.5, c_pawn.pos.floor_id)
@@ -208,7 +216,7 @@ static func step_single_colonist(map: Node2D, c_pawn: ColonistPawn, dt: float) -
 				map.combat_tracers.append({"from": self_def["from"], "to": self_def["to"], "ttl": 0.16, "melee": bool(self_def.get("melee", true))})
 				if bool(self_def.get("defeated", false)):
 					Leadership.add_renown(map.colonists, 2 if c_pawn.is_leader else 1)
-			elif not c_pawn.is_escort and not bool(c_pawn.get_meta("working_indoors", false)) and not (c_pawn.is_leader and (bool(c_pawn.get_meta("lock_player_only", false)) or (map.colony_hud != null and map.colony_hud.field_mode))):
+			elif not c_pawn.is_escort and not bool(c_pawn.get_meta("working_indoors", false)) and (c_pawn.current_job_id != "" or not (c_pawn.is_leader and (bool(c_pawn.get_meta("lock_player_only", false)) or (map.colony_hud != null and map.colony_hud.field_mode)))):
 				var work_dt := Leadership.get_work_dt(c_pawn, dt)
 				var job_res: Dictionary = ColonyJobRunner.step_pawn_autonomous_job(
 					c_pawn, map.sim, map.zones, map.blueprints, map.scheduler, map.room_detector, map.physics_root, map.chunk_bodies, work_dt,
@@ -230,6 +238,8 @@ static func step_single_colonist(map: Node2D, c_pawn: ColonistPawn, dt: float) -
 					map.last_event_msg = String(job_res["event_msg"])
 				if bool(job_res.get("world_changed", false)):
 					map._sync_all_indoor_buildings()
+				if c_pawn.current_job_id == "" and c_pawn.nav_path_tiles.is_empty():
+					DirectActions.try_npc_bag_pickup(map, c_pawn, dt)
 	if not c_pawn.nav_path_tiles.is_empty() and previous_goal != c_pawn.nav_path_tiles.back():
 		map._refresh_window()
 	var speed := ColonistPawn.DEFAULT_DRAFT_SPEED_MPS if c_pawn.is_drafted else ColonistPawn.DEFAULT_WALK_SPEED_MPS
@@ -344,6 +354,8 @@ static func interrupt_player_order(map: Node2D, pawn: ColonistPawn, drop_carried
 	pawn.attack_target = {}
 	pawn.pending_mount_vehicle = {}
 	pawn.pending_interact_entity = {}
+	if pawn.has_meta("pending_pickup_tile"):
+		pawn.remove_meta("pending_pickup_tile")
 	pawn.clear_navigation()
 	pawn.target_world_pos = null
 	pawn.state = ColonistPawn.State.IDLE

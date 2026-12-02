@@ -311,11 +311,11 @@ static func rasterize_massed_building_local(
 	var levels := clampi(int(meta_info.get("levels", 1)), 1, 5)
 	if not has_levels:
 		if archetype == "townhouse_vn":
-			levels = 2
+			levels = 2 + (h_seed % 3)
 		elif archetype == "clinic_vn" and filled_count >= 80:
 			levels = 2
 		elif archetype == "supermarket_vn":
-			levels = 1 if filled_count < 360 else 2
+			levels = 1 if filled_count < 320 else 2
 		else:
 			levels = 1
 	var roof_rects := _decompose_mask_to_rects(interior_mask, min_bx, min_by, max_bx, max_by, x0, y0)

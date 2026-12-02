@@ -179,11 +179,11 @@ func _init() -> void:
 	_assert(LeaderSquad.cycle_escort_stance(scene) == LeaderSquad.EscortStance.HOLD, "Q cycle 1 should switch escorts to HOLD")
 	_assert(LeaderSquad.cycle_escort_stance(scene) == LeaderSquad.EscortStance.ENGAGE, "Q cycle 2 should switch escorts to ENGAGE")
 	Controls.enter_field_mode(scene)
-	_assert(scene.colony_hud.field_mode and not scene.colony_hud.commander_overlay_open and scene.commander_mode, "enter_field_mode activates direct Field Mode")
+	_assert(scene.colony_hud.field_mode and not scene.colony_hud.commander_overlay_open and not scene.commander_mode and scene.pawn.is_selected, "enter_field_mode activates mouse-controlled Field Mode")
 	Controls.toggle_commander_overlay(scene)
-	_assert(scene.colony_hud.commander_overlay_open and not scene.commander_mode, "toggle_commander_overlay opens Commander Overlay and releases camera")
+	_assert(scene.colony_hud.commander_overlay_open and not scene.commander_mode, "toggle_commander_overlay opens Commander Overlay")
 	Controls.toggle_commander_overlay(scene)
-	_assert(not scene.colony_hud.commander_overlay_open and scene.commander_mode, "toggle_commander_overlay again returns to Field Mode")
+	_assert(not scene.colony_hud.commander_overlay_open and not scene.commander_mode, "toggle_commander_overlay again returns to Field Mode")
 
 	# 9. Workplace Slots (0/2) inside floor_id = 1 adapted building
 	var wm := WorkplaceMgrScript.new()
@@ -272,9 +272,37 @@ func _init() -> void:
 	ev_l.physical_keycode = KEY_L
 	ev_l.pressed = true
 	Controls.handle_key_input(scene, ev_l)
-	_assert(not scene.colony_hud.commander_overlay_open and scene.commander_mode, "L stays synced with Commander Overlay in Field Mode")
+	_assert(not scene.colony_hud.commander_overlay_open and not scene.commander_mode, "L stays synced with Commander Overlay in Field Mode")
 	scene._step_colonist(0.1)
 	_assert(scene.pawn.current_job_id == "", "Leader in Field Mode must not auto-claim chop jobs")
+
+	# Player-ordered chop/build job on Leader executes normally in Field Mode
+	scene.pawn.pos = WorldPosition.from_meters(sim.region_id, float(base_tile.x) + 0.5, float(base_tile.y) + 0.5, 0)
+	scene.pawn.clear_navigation()
+	var ldr_t_tile: Vector2i = base_tile + Vector2i(1, 0)
+	var found_tree := false
+	for dy_t in range(-24, 25):
+		for dx_t in range(-24, 25):
+			if dx_t == 0 and dy_t == 0:
+				continue
+			var cand_t := base_tile + Vector2i(dx_t, dy_t)
+			if ColonyJobScanner.tree_seed_matches(cand_t.x, cand_t.y):
+				ldr_t_tile = cand_t
+				found_tree = true
+				break
+		if found_tree:
+			break
+	_assert(found_tree, "Should find deterministic tree tile near base")
+	sim.streamer.set_tile_override(sim.region_id, ldr_t_tile.x, ldr_t_tile.y, 0, ChunkData.TileType.GRASS)
+	sim.streamer.set_tile_override(sim.region_id, ldr_t_tile.x - 1, ldr_t_tile.y, 0, ChunkData.TileType.GRASS)
+	scene.pawn.pos = WorldPosition.from_meters(sim.region_id, float(ldr_t_tile.x - 1) + 0.5, float(ldr_t_tile.y) + 0.5, 0)
+	var ldr_chop_t: JobTicket = scene.scheduler.create_ticket(JobTicket.JobType.CHOP_TREE, WorldPosition.from_meters(sim.region_id, float(ldr_t_tile.x) + 0.5, float(ldr_t_tile.y) + 0.5, 0), 2.0, {"tile": ldr_t_tile, "floor_id": 0})
+	_assert(scene.scheduler.force_assign_ticket(scene.pawn, ldr_chop_t), "Player can assign CHOP_TREE to Leader in Field Mode")
+	for _si in 3:
+		scene._step_colonist(0.5)
+	_assert(ldr_chop_t.work_left_sec < 2.0, "Leader executes player-ordered CHOP_TREE in Field Mode")
+	scene.pawn.current_job_id = ""
+	ldr_chop_t.release_reservation()
 	scene.pawn.hunger = 10.0
 	scene.pawn.rest = 10.0
 	scene.sim.spawn_ground_item("meal", 1, scene.pawn.get_tile_coords() + Vector2i(2, 0), 0)
@@ -291,6 +319,7 @@ func _init() -> void:
 	sim.streamer.set_tile_override(sim.region_id, wh_tx, wh_ty, 0, ChunkData.TileType.WALL)
 	sim.streamer.set_tile_override(sim.region_id, wh_tx + 1, wh_ty, 0, ChunkData.TileType.WALL)
 	sim.streamer.set_tile_override(sim.region_id, wh_ent_tile.x, wh_ent_tile.y, 0, ChunkData.TileType.GRASS)
+	scene.zones.paint_rect(scene.pawn.get_tile_coords(), scene.pawn.get_tile_coords(), ZoneManager.ZoneType.STOCKPILE, 0)
 	sim.spawn_ground_item("wood", 12, scene.pawn.get_tile_coords(), 0)
 	var wh_res: Dictionary = BuildingAdapter.adapt_building(scene, {
 		"entity_id": wh_eid,
@@ -300,6 +329,47 @@ func _init() -> void:
 	}, "warehouse", 0)
 	_assert(bool(wh_res.get("ok", false)), "Adapting solid-exterior building to Warehouse should succeed")
 	_assert(scene.zones.get_zone_at(wh_ent_tile, 0) == ZoneManager.ZoneType.STOCKPILE, "Solid-exterior Warehouse should place Stockpile depot at entrance_tile")
+
+	# Right-clicking ground item in Field Mode stores it in Leader's personal bag (inventory)
+	scene.pawn.pos = WorldPosition.from_meters(sim.region_id, float(base_tile.x) + 0.5, float(base_tile.y) + 0.5, 0)
+	scene._focus_camera(scene.pawn.pos)
+	scene.scheduler.clear()
+	var bag_tile: Vector2i = base_tile + Vector2i(0, 1)
+	sim.streamer.set_tile_override(sim.region_id, bag_tile.x, bag_tile.y, 0, ChunkData.TileType.GRASS)
+	sim.streamer.mark_tree_cleared(sim.region_id, bag_tile.x, bag_tile.y, 0)
+	sim.spawn_ground_item("scrap", 5, bag_tile, 0)
+	var before_bag: int = scene.pawn.get_inventory_count("scrap")
+	var rmb_bag := InputEventMouseButton.new()
+	rmb_bag.button_index = MOUSE_BUTTON_RIGHT
+	rmb_bag.pressed = true
+	rmb_bag.position = scene._screen_pos(WorldPosition.from_meters(sim.region_id, float(bag_tile.x) + 0.5, float(bag_tile.y) + 0.5, 0))
+	Controls.handle_mouse_input(scene, rmb_bag)
+	_assert(scene.pawn.get_inventory_count("scrap") == before_bag + 5, "Right-clicking nearby ground item in Field Mode stores it in personal inventory")
+
+	# Idle NPC automatically picks up ground items into personal bag when no Stockpile exists
+	scene.zones.clear()
+	scene.scheduler.clear()
+	var npc_tile: Vector2i = base_tile + Vector2i(3, 0)
+	var npc_item_tile: Vector2i = base_tile + Vector2i(5, 0)
+	for ct: Vector2i in [npc_tile, base_tile + Vector2i(4, 0), npc_item_tile]:
+		sim.streamer.set_tile_override(sim.region_id, ct.x, ct.y, 0, ChunkData.TileType.GRASS)
+		sim.streamer.mark_tree_cleared(sim.region_id, ct.x, ct.y, 0)
+	eng.pos = WorldPosition.from_meters(sim.region_id, float(npc_tile.x) + 0.5, float(npc_tile.y) + 0.5, 0)
+	eng.clear_navigation()
+	eng.current_job_id = ""
+	eng.state = ColonistPawn.State.IDLE
+	eng.set_drafted(false)
+	eng.is_escort = false
+	eng.player_controlled = false
+	eng.hunger = 90.0
+	eng.rest = 90.0
+	eng.remove_meta("workplace_building_id")
+	eng.remove_meta("_npc_bag_cd")
+	var before_eng_wood: int = eng.get_inventory_count("wood")
+	sim.spawn_ground_item("wood", 4, npc_item_tile, 0)
+	for _ni in 15:
+		scene._step_colonist(0.2)
+	_assert(eng.get_inventory_count("wood") >= before_eng_wood + 4, "Idle NPC auto-picks up ground items into personal bag when no Stockpile exists")
 
 	print("AFTERMATH DIRECTION TEST PASSED")
 	quit(0)

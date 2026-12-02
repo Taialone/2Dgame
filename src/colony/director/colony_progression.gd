@@ -130,11 +130,18 @@ func evaluate(map: Node2D) -> bool:
 
 func draw_tracker(map: Node2D, font: Font, vp: Vector2) -> void:
 	if map == null or font == null or not map.isometric_mode or current_tier > 3:
+		if map != null and "colony_hud" in map and map.colony_hud != null:
+			map.colony_hud._tracker_panel_rect = Rect2()
 		return
 	var goals := get_goals(map)
 	var w := 248.0
 	var h := 26.0 + float(goals.size()) * 18.0 + 6.0
-	var pos := Vector2(vp.x - w - 16.0, 60.0)
+	var top_y := 16.0
+	if "colony_hud" in map and map.colony_hud != null and map.colony_hud._inspect_panel_rect.has_area():
+		top_y = map.colony_hud._inspect_panel_rect.end.y + 8.0
+	var pos := Vector2(vp.x - w - 16.0, top_y)
+	if "colony_hud" in map and map.colony_hud != null:
+		map.colony_hud._tracker_panel_rect = Rect2(pos, Vector2(w, h))
 	map.draw_rect(Rect2(pos, Vector2(w, h)), Color(0.03, 0.06, 0.07, 0.88))
 	map.draw_rect(Rect2(pos, Vector2(w, h)), Color("5c756c"), false, 1.0)
 	map.draw_string(font, pos + Vector2(10.0, 18.0), get_tier_title(), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("f5d27a"))

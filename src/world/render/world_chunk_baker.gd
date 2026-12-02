@@ -207,6 +207,8 @@ static func bake_chunk_gpu_cache(map: Node2D, chunk: ChunkData, rot: int, rev: i
 						ground_atlas_src.append(IsoConst.GROUND_RECTS[g_idx])
 			elif t == ChunkData.TileType.GRASS:
 				var t_zone := TurfRenderer.classify_zone(grid_chunks, chunk.key.cx - 1, chunk.key.cx + 1, chunk.key.cy - 1, chunk.key.cy + 1, 3, tx, ty)
+				if t_zone == TurfRenderer.ZONE_CONCRETE:
+					tree_here = false
 				if TurfRenderer.append_tile(turf_batch, t_zone, lx, ly, tx, ty, rot):
 					if not tree_here and not stump_here and t_zone != TurfRenderer.ZONE_CONCRETE:
 						if (tile_h % 19) == 0:
@@ -504,8 +506,9 @@ static func _append_road_curbs_batched(batch: BuildingRenderer.DrawBatch, chunk_
 	for di in 4:
 		var nt := _tile_from_grid(chunk_grid, min_cx, max_cx, min_cy, max_cy, grid_w, tx + CARDINAL_DIRS[di].x, ty + CARDINAL_DIRS[di].y)
 		if nt >= 0 and nt != ChunkData.TileType.ROAD and nt != ChunkData.TileType.BRIDGE:
-			_append_edge_band(batch, lx, ly, di, rot, 0.0, 0.07, Color("151c20"))
-			_append_edge_band(batch, lx, ly, di, rot, 0.07, 0.16, Color("7d847d"))
+			_append_edge_band(batch, lx, ly, di, rot, 0.0, 0.06, Color("151c20"))
+			_append_edge_band(batch, lx, ly, di, rot, 0.06, 0.18, Color("9ea59d"))
+			_append_edge_band(batch, lx, ly, di, rot, 0.22, 0.28, Color("d4d0bc"))
 
 
 static func _append_water_shore_batched(batch: BuildingRenderer.DrawBatch, chunk_grid: Array[PackedByteArray], min_cx: int, max_cx: int, min_cy: int, max_cy: int, grid_w: int, lx: float, ly: float, tx: int, ty: int, rot: int) -> void:

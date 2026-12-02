@@ -175,9 +175,9 @@ static func _classify_building_archetype(
 		return "minimart_vn"
 	if btype in ["supermarket", "mall", "commercial", "retail"]:
 		return "supermarket_vn" if filled >= 140 else "minimart_vn"
-	if (bw <= 7 or bh <= 7) and (h_seed & 1) == 0:
+	if (bw <= 7 or bh <= 7) and (h_seed % 4) != 0:
 		return "townhouse_vn"
-	return "cottage_vn" if (h_seed % 3) != 0 else "townhouse_vn"
+	return "townhouse_vn" if (h_seed % 4) != 0 else "cottage_vn"
 
 
 static func _parcelize_residential_block(
@@ -234,17 +234,17 @@ static func _parcelize_residential_block(
 						chunk.set_tile(px, py, LAND_KIND.WALL)
 				return true
 
-	# Otherwise parcelize into compact 6..8m x 6..8m 1-2 story Vietnamese houses with 2m alleys
+	# Otherwise parcelize into varied 2-4 story Vietnamese urban shophouses/nhà ống along blocks
 	var sx_start := maxi(1, floori(min_v.x))
 	var sy_start := maxi(1, floori(min_v.y))
 	var sx_end := mini(56, ceili(max_v.x) - 5)
 	var sy_end := mini(56, ceili(max_v.y) - 5)
 	var stamped := 0
-	for ly0 in range(sy_start, sy_end + 1, 9):
-		for lx0 in range(sx_start, sx_end + 1, 9):
+	for ly0 in range(sy_start, sy_end + 1, 8):
+		for lx0 in range(sx_start, sx_end + 1, 7):
 			var lh := HouseGen._hash4(x0 + lx0, y0 + ly0, h_base, stamped)
-			var lw := 6 + (lh % 3)
-			var l_h := 6 + ((lh >> 3) % 3)
+			var lw := 4 + (lh % 3) if ((lh >> 2) & 1) == 0 else 5 + (lh % 3)
+			var l_h := 6 + ((lh >> 3) % 3) if lw <= 5 else 5 + ((lh >> 3) % 3)
 			if lx0 + lw >= 63 or ly0 + l_h >= 63:
 				continue
 			var center_ok := _point_in_polygon(Vector2(float(lx0) + float(lw) * 0.5, float(ly0) + float(l_h) * 0.5), local_pts)
@@ -273,23 +273,23 @@ static func _parcelize_residential_block(
 				continue
 
 			var arch_roll := (lh >> 10) % 100
-			var arch := "cottage_vn"
+			var arch := "townhouse_vn"
 			var role := "residential"
-			var lvs := 1
-			if arch_roll < 45:
-				arch = "cottage_vn"
-			elif arch_roll < 75:
+			var lvs := 2 + ((lh >> 6) % 3)
+			if arch_roll < 65:
 				arch = "townhouse_vn"
-				lvs = 2
-			elif arch_roll < 88:
+			elif arch_roll < 85:
 				arch = "minimart_vn"
 				role = "market"
-			elif arch_roll < 94:
+				lvs = 1
+			elif arch_roll < 93:
 				arch = "clinic_vn"
 				role = "medical"
+				lvs = 2
 			else:
 				arch = "workshop_vn"
 				role = "industrial"
+				lvs = 1
 			var sub_id := "%s_p%d" % [b_id, stamped]
 			var w_tiles: Array[Vector2i] = []
 			for py in range(ly0, ly0 + l_h):

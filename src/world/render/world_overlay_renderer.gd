@@ -20,11 +20,11 @@ static func draw_hud_overlay(map: Node2D, vp: Vector2, p_ck: ChunkKey) -> void:
 	map.colony_hud.draw_station_bills(map, map.font, vp, map.bills, map.sim, map.zones)
 	map.colony_hud.draw_factions_panel(map, map.font, vp, map.factions_mgr, map.exploration)
 	map.colony_hud.draw_tech_panel(map, map.font, vp, map.power_mgr, map.colonists)
-	map.colony_hud.draw_join_request_notification(map, map.font, vp, map.pending_wanderers, map.colonists)
 	if "progression" in map and map.progression != null:
 		map.progression.draw_tracker(map, map.font, vp)
 	ContainerUI.draw_container_panel(map, map.font, vp)
 	map.minimap.draw(map, map.font, vp)
+	map.colony_hud.draw_join_request_notification(map, map.font, vp, map.pending_wanderers, map.colonists)
 
 
 static func modern_item_color(itype: String) -> Color:

@@ -77,14 +77,15 @@ static func _value_noise(x: float, y: float) -> float:
 
 static func classify_zone(grid_chunks: Array[PackedByteArray], min_cx: int, max_cx: int, min_cy: int, max_cy: int, grid_w: int, tx: int, ty: int) -> int:
 	var near_road := false
-	for dy in range(-2, 3):
+	var building_hits := 0
+	for dy in range(-5, 6):
 		var ny := ty + dy
 		var cy := floori(float(ny) / float(ChunkData.SIZE))
 		if cy < min_cy or cy > max_cy:
 			continue
 		var ly := posmod(ny, ChunkData.SIZE)
 		var row_off := (cy - min_cy) * grid_w
-		for dx in range(-2, 3):
+		for dx in range(-5, 6):
 			if dx == 0 and dy == 0:
 				continue
 			var nx := tx + dx
@@ -97,14 +98,18 @@ static func classify_zone(grid_chunks: Array[PackedByteArray], min_cx: int, max_
 			var lx := posmod(nx, ChunkData.SIZE)
 			var nt: int = bytes[(ly << 6) | lx]
 			if nt == ChunkData.TileType.WALL or nt == ChunkData.TileType.DOOR_CLOSED or nt == ChunkData.TileType.DOOR_OPEN or nt == ChunkData.TileType.FLOOR:
-				return ZONE_CONCRETE
-			if absi(dx) <= 1 and absi(dy) <= 1 and (nt == ChunkData.TileType.ROAD or nt == ChunkData.TileType.BRIDGE):
+				if absi(dx) <= 2 and absi(dy) <= 2:
+					return ZONE_CONCRETE
+				building_hits += 1
+			elif absi(dx) <= 1 and absi(dy) <= 1 and (nt == ChunkData.TileType.ROAD or nt == ChunkData.TileType.BRIDGE):
 				near_road = true
 	if near_road:
-		return ZONE_MUD_TRACKS
+		return ZONE_CONCRETE if building_hits > 0 else ZONE_MUD_TRACKS
 
-	# Large organic biome regions (~18m) so transitions look natural, never a 4x4m grid
 	var n := _value_noise(float(tx) / 18.0, float(ty) / 18.0)
+	# Urban blocks (multiple buildings nearby) are paved concrete with only small park patches
+	if building_hits >= 3:
+		return ZONE_GRASS_MOSS if n > 0.78 else ZONE_CONCRETE
 	return ZONE_GRASS_BLIGHTED if n > 0.56 else ZONE_GRASS_MOSS
 
 
@@ -206,16 +211,21 @@ static func append_road_tile(batch: Dictionary, grid_chunks: Array[PackedByteArr
 	pts.append(BuildingRenderer.proj_canon(float(lx + 1), float(ly + 1), rot))
 	pts.append(BuildingRenderer.proj_canon(float(lx), float(ly + 1), rot))
 
-	# Use clean cracked asphalt regions of turf_cracked_asphalt.png (left: 0.10..0.44, right: 0.64..0.94)
-	var use_right := ((tx >> 2) + (ty >> 2)) & 1
-	var u_min := 0.64 if use_right != 0 else 0.10
-	var u_span := 0.30 if use_right != 0 else 0.34
-	var qx := float(tx & 3) * 0.25
-	var qy := float(3 - (ty & 3)) * 0.25
-	var u0 := u_min + u_span * qx
-	var u1 := u_min + u_span * (qx + 0.25)
-	var v0 := 0.06 + 0.86 * (qy + 0.25)
-	var v1 := 0.06 + 0.86 * qy
+	# Sample only the clean interior asphalt (no dark outer border or edge cracks), mirrored across 4x4 tiles for seamless roads
+	var mx := (tx & 3) if ((tx >> 2) & 1) == 0 else (3 - (tx & 3))
+	var my := (3 - (ty & 3)) if ((ty >> 2) & 1) == 0 else (ty & 3)
+	var u0 := 0.19 + 0.22 * (float(mx) * 0.25)
+	var u1 := 0.19 + 0.22 * (float(mx + 1) * 0.25)
+	if ((tx >> 2) & 1) != 0:
+		var tmp_u := u0
+		u0 = u1
+		u1 = tmp_u
+	var v0 := 0.18 + 0.60 * (float(my + 1) * 0.25)
+	var v1 := 0.18 + 0.60 * (float(my) * 0.25)
+	if ((ty >> 2) & 1) != 0:
+		var tmp_v := v0
+		v0 = v1
+		v1 = tmp_v
 	uvs.append(Vector2(u0, v0))
 	uvs.append(Vector2(u1, v0))
 	uvs.append(Vector2(u1, v1))

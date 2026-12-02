@@ -184,8 +184,8 @@ static func handle_key_input(map: Node2D, event: InputEvent) -> void:
 						map.last_event_msg = String(camp_res.get("event_msg", ""))
 						map._refresh_window()
 					return
-			if map.commander_mode:
-				var dp: ColonistPawn = map.get_direct_controlled_pawn()
+			if map.commander_mode or map.colony_hud.field_mode:
+				var dp: ColonistPawn = map.get_direct_controlled_pawn() if map.commander_mode else portal_pawn
 				if event.shift_pressed and dp != null:
 					ColonistStepper.barricade_door_at(map, dp, dp.get_tile_coords())
 				else:

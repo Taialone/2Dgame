@@ -318,7 +318,7 @@ static func handle_mouse_input(map: Node2D, event: InputEvent) -> void:
 						ColonistStepper.dismount_pawn(map, lead)
 						return
 					if not lead.is_drafted and not lead.downed:
-						if not event.shift_pressed:
+						if not event.shift_pressed and map.sim.get_ground_items_at_tile(tile, lead.pos.floor_id).is_empty():
 							var hit_trees: Array[Vector2i] = JobScanner.find_trees_near_screen_pos(map, event.position, lead.pos.floor_id)
 							if not hit_trees.is_empty():
 								var tree_tile: Vector2i = hit_trees[0]
@@ -339,7 +339,13 @@ static func handle_mouse_input(map: Node2D, event: InputEvent) -> void:
 						ColonyJobRunner.queue_missing_haul_jobs(map.sim, map.zones, map.scheduler)
 						ColonyJobRunner.queue_growing_jobs(map.sim, map.zones, map.scheduler)
 					var tile_tickets: Array[JobTicket] = map.scheduler.get_tickets_at_tile(tile)
-					if not lead.is_drafted and not tile_tickets.is_empty():
+					var all_haul: bool = not tile_tickets.is_empty()
+					for tt: JobTicket in tile_tickets:
+						if tt.job_type != JobTicket.JobType.HAUL_ITEM:
+							all_haul = false
+							break
+					var skip_haul_for_bag: bool = map.colony_hud.field_mode and lead.is_leader and all_haul and not map.sim.get_ground_items_at_tile(tile, lead.pos.floor_id).is_empty()
+					if not lead.is_drafted and not tile_tickets.is_empty() and not skip_haul_for_bag:
 						map.pawn = lead
 						Designator.open_work_menu(map, tile, event.position, lead, event.shift_pressed or tile_tickets.size() > 1)
 						if not event.shift_pressed and tile_tickets.size() == 1:
@@ -353,8 +359,16 @@ static func handle_mouse_input(map: Node2D, event: InputEvent) -> void:
 						if not gitems.is_empty():
 							var first_type := String(gitems[0].get("item_type", ""))
 							var dest: Vector2i = map.zones.find_nearest_stockpile_tile(tile, map.sim, first_type, lead.pos.floor_id)
-							if dest.x == 2147483647:
-								map.last_event_msg = "Paint a Stockpile Zone [P] first to haul %s." % first_type.capitalize()
+							if dest.x == 2147483647 or (map.colony_hud.field_mode and lead.is_leader):
+								if Navigation.is_adjacent_or_on(lead.get_tile_coords(), tile):
+									ColonistStepper.DirectActions.pickup_ground_items_at(map, lead, tile)
+								else:
+									var pk_path := Navigation.find_path_to_work_tile(map.sim, lead.get_tile_coords(), tile, true, lead.pos.floor_id)
+									if not pk_path.is_empty():
+										lead.nav_path_tiles = pk_path
+										lead.state = ColonistPawn.State.MOVING
+										lead.set_meta("pending_pickup_tile", tile)
+										map.last_event_msg = "%s moving to pick up %s" % [lead.display_name, first_type.capitalize()]
 								return
 							ColonyJobRunner.queue_missing_haul_jobs(map.sim, map.zones, map.scheduler)
 							for ht: JobTicket in map.scheduler.get_tickets_at_tile(tile):

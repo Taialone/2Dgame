@@ -265,12 +265,17 @@ static func _populate_vietnam_roadside_houses(chunk: ChunkData, base_tx: int, ba
 	## while keeping 1m sidewalks/alleys and never touching mapped roads or existing OSM buildings.
 	if not chunk.tiles.has(ChunkData.TileType.ROAD):
 		return
+	var is_urban_chunk := false
+	for ent: Dictionary in chunk.entities:
+		if ent.get("kind", "") == "building":
+			is_urban_chunk = true
+			break
 	var cx := chunk.key.cx
 	var cy := chunk.key.cy
 	for ly0 in range(2, ChunkData.SIZE - 10, 6):
 		for lx0 in range(2, ChunkData.SIZE - 10, 6):
 			var h := _hash4(cx, cy, lx0, ly0)
-			if (h % 10) >= 8:
+			if (h % 10) >= (7 if is_urban_chunk else 4):
 				continue
 			var w := 4 + (h % 3)         # 4..6m
 			var h_len := 5 + ((h >> 3) % 3) # 5..7m
@@ -281,8 +286,11 @@ static func _populate_vietnam_roadside_houses(chunk: ChunkData, base_tx: int, ba
 			var road_side := _find_adjacent_road_side(chunk, lx0, ly0, w, h_len)
 			if road_side < 0:
 				continue
-			var levels := 1 + ((h >> 6) & 1) # 1..2 stories
-			var r_arch := "townhouse_vn" if levels >= 2 else ("minimart_vn" if (h % 5) == 0 else "cottage_vn")
+			var levels := (2 + ((h >> 6) & 1)) if is_urban_chunk else 1
+			var r_arch := "townhouse_vn" if is_urban_chunk else ("minimart_vn" if (h % 6) == 0 else "cottage_vn")
+			if is_urban_chunk and (h % 5) == 0:
+				r_arch = "minimart_vn"
+				levels = 1
 			var r_role := "market" if r_arch == "minimart_vn" else "residential"
 			var hid := "vn_rowhouse_%d_%d_%d_%d" % [cx, cy, lx0, ly0]
 			_stamp_house(chunk, base_tx, base_ty, lx0, ly0, w, h_len, h, hid, road_side, levels, true, r_arch, r_role)
