@@ -19,6 +19,49 @@ const RoleDirector = preload("res://src/colony/jobs/colony_role_director.gd")
 const CommanderBar = preload("res://scripts/ui/commander_bar_hud.gd")
 
 
+static func _find_teleport_tile(map: Node2D, tile: Vector2i, floor_id: int) -> Dictionary:
+	var cx := floori(float(tile.x) / float(ChunkData.SIZE))
+	var cy := floori(float(tile.y) / float(ChunkData.SIZE))
+	var ch: ChunkData = map.sim.streamer.get_chunk(map.sim.region_id, cx, cy, floor_id)
+	if ch == null:
+		return {"ok": true, "tile": tile}
+	if map.sim.is_tile_walkable(tile.x, tile.y, floor_id):
+		return {"ok": true, "tile": tile}
+	for r in range(1, 7):
+		for dy in range(-r, r + 1):
+			for dx in range(-r, r + 1):
+				if absi(dx) != r and absi(dy) != r:
+					continue
+				var cand := Vector2i(tile.x + dx, tile.y + dy)
+				if map.sim.is_tile_walkable(cand.x, cand.y, floor_id):
+					return {"ok": true, "tile": cand}
+	return {"ok": false}
+
+
+static func teleport_leader_to(map: Node2D, tile: Vector2i) -> bool:
+	var ldr: ColonistPawn = Leadership.find_leader(map.colonists)
+	if ldr == null or ldr.downed or ldr.on_expedition:
+		return false
+	var res := _find_teleport_tile(map, tile, ldr.pos.floor_id)
+	if not bool(res.get("ok", false)):
+		map.last_event_msg = "Cannot teleport into blocked terrain."
+		return false
+	var dest_tile := res["tile"] as Vector2i
+	ColonistStepper.interrupt_player_order(map, ldr)
+	ldr.clear_navigation()
+	ldr.attack_target = {}
+	ldr.state = ColonistPawn.State.IDLE
+	ldr.pos = WorldPosition.from_meters(map.sim.region_id, float(dest_tile.x) + 0.5, float(dest_tile.y) + 0.5, ldr.pos.floor_id)
+	map.sim.player_pos = ldr.pos
+	map.pawn = ldr
+	map.noise_ripples.append({"pos": ldr.pos, "ttl": 0.45, "max_ttl": 0.45, "radius_m": 1.8})
+	map._focus_camera(ldr.pos)
+	if map.minimap != null:
+		map.minimap.mark_dirty()
+	map.last_event_msg = "Teleported %s to (%d, %d)" % [ldr.display_name, dest_tile.x, dest_tile.y]
+	return true
+
+
 static func zombie_under_cursor(map: Node2D, point: Vector2, tile: Vector2i) -> Dictionary:
 	var expl: Exploration = map.exploration if ("exploration" in map) else null
 	for zombie: Dictionary in map.zombie_mgr.zombies:
@@ -273,6 +316,9 @@ static func handle_mouse_input(map: Node2D, event: InputEvent) -> void:
 							map.last_event_msg = "Updated Work Priorities."
 							return
 					if map.colony_hud.is_pointer_over_ui(event.position, map.get_viewport_rect().size):
+						return
+					if event.double_click:
+						teleport_leader_to(map, tile)
 						return
 					for w_pawn: ColonistPawn in map.pending_wanderers:
 						var w_tile := w_pawn.get_tile_coords()

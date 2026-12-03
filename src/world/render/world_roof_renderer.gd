@@ -228,9 +228,9 @@ static func draw_supermarket_isolated_interior(
 				var p1: Vector2 = map._world_m_to_screen(Vector2(float(tx + 1) - origin_e_m, float(ty) - origin_n_m), cam_local, center_px)
 				var p2: Vector2 = map._world_m_to_screen(Vector2(float(tx + 1) - origin_e_m, float(ty + 1) - origin_n_m), cam_local, center_px)
 				var p3: Vector2 = map._world_m_to_screen(Vector2(float(tx) - origin_e_m, float(ty + 1) - origin_n_m), cam_local, center_px)
-				if is_door:
+				if is_door and not is_sm_apoc:
 					map.draw_colored_polygon(PackedVector2Array([p0, p1, p2, p3]), Color("757168"))
-				elif wood_tex != null:
+				elif wood_tex != null and not is_sm_apoc and not use_cool_floor:
 					var qx := float(tx & 3) * 0.25
 					var qy := float(3 - (ty & 3)) * 0.25
 					var u0 := qx
