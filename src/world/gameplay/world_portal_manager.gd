@@ -100,7 +100,23 @@ static func _populate_adapted_role_interior(map: Node2D, ch: ChunkData, w: int, 
 			map.zones.set_zone_tile(spots[i], ZoneManager.ZoneType.STOCKPILE, 1)
 
 
-static func _build_supermarket_props(ch: ChunkData, w: int, h: int, exit_y: int) -> Array[Dictionary]:
+static func _supermarket_prop_items(prop_id: String) -> Array[String]:
+	match prop_id:
+		"sm_fridge":
+			return ["food", "food", "water", "medkit"]
+		"sm_shelf_food":
+			return ["food", "food", "water"]
+		"sm_shelf_supplies":
+			return ["scrap", "cloth", "wood", "bandage"]
+		"sm_crate_pallet":
+			return ["wood", "scrap", "ammo"]
+		"sm_checkout":
+			return ["scrap", "food", "bandage"]
+		_:
+			return []
+
+
+static func _build_supermarket_props(ch: ChunkData, w: int, h: int, exit_y: int, b_eid: String = "sm") -> Array[Dictionary]:
 	var props: Array[Dictionary] = []
 	var add_prop := func(px: int, py: int, sx: int, sy: int, prop_id: String, prop_scale: float = 1.0, flip: bool = false) -> void:
 		if px <= 0 or px + sx - 1 >= w - 1 or py <= 0 or py + sy - 1 >= h - 1:
@@ -109,9 +125,23 @@ static func _build_supermarket_props(ch: ChunkData, w: int, h: int, exit_y: int)
 			for dx in sx:
 				if px + dx >= w - 2 and absi((py + dy) - exit_y) <= 1:
 					return
+		var default_items := _supermarket_prop_items(prop_id)
+		var eid := "%s_%s_%d_%d" % [b_eid, prop_id, px, py]
 		for dy in sy:
 			for dx in sx:
 				ch.set_tile(px + dx, py + dy, ChunkData.TileType.CRATE)
+				if not default_items.is_empty():
+					ch.entities.append({
+						"entity_id": eid,
+						"kind": "furniture",
+						"prop_id": prop_id,
+						"lootable": true,
+						"looted": false,
+						"tile_x": px + dx,
+						"tile_y": py + dy,
+						"items": default_items.duplicate(),
+						"default_items": default_items.duplicate(),
+					})
 		props.append({
 			"tile": Vector2i(px, py),
 			"center_m": Vector2(float(px) + float(sx) * 0.5, float(py) + float(sy) * 0.5),
@@ -245,7 +275,7 @@ static func try_toggle_supermarket_portal(map: Node2D, pawn_ref: ColonistPawn) -
 	var exit_y := floori(float(sz.y) * 0.5)
 	var sm_props: Array[Dictionary] = []
 	if arch == "supermarket_vn":
-		sm_props = _build_supermarket_props(int_ch, sz.x, sz.y, exit_y)
+		sm_props = _build_supermarket_props(int_ch, sz.x, sz.y, exit_y, String(b_ent.get("entity_id", "sm")))
 	var center_pos := WorldPosition.from_meters(map.sim.region_id, float(sz.x) * 0.5, float(sz.y) * 0.5, 1)
 	map.supermarket_interior = {
 		"entity_id": String(b_ent.get("entity_id", "")),

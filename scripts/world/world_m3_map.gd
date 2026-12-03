@@ -18,6 +18,7 @@ const LeaderSquad = preload("res://src/colony/pawn/leader_squad_controller.gd")
 const SettlementMgrScript = preload("res://src/colony/director/settlement_manager.gd")
 const WorkplaceMgrScript = preload("res://src/colony/building/workplace_manager.gd")
 const SettlementDialogScript = preload("res://src/colony/ui/settlement_dialog.gd")
+const SupplyCratePopupScript = preload("res://src/colony/ui/supply_crate_popup.gd")
 const AbstractColony = preload("res://src/colony/jobs/abstract_colony_sim.gd")
 const StartMenuScript = preload("res://scripts/ui/start_menu_overlay.gd")
 const GameI18n = preload("res://src/colony/ui/game_i18n.gd")
@@ -81,6 +82,7 @@ var factions_mgr := FactionExpeditionManager.new()
 var settlement_mgr := SettlementMgrScript.new()
 var workplace_mgr := WorkplaceMgrScript.new()
 var settlement_dialog := SettlementDialogScript.new()
+var supply_crate_popup := SupplyCratePopupScript.new()
 var start_menu := StartMenuScript.new()
 var escort_stance: int = 0
 var scheduler := ColonyJobScheduler.new()
@@ -200,6 +202,8 @@ func _ready() -> void:
 	GameI18n.load_settings()
 	InputController.setup_colony_ui(self)
 	settlement_dialog.setup(self)
+	supply_crate_popup.setup(self)
+	add_child(supply_crate_popup)
 	start_menu.setup(self)
 	_load_world_mode(true)
 	if get_tree().current_scene == self:
@@ -211,6 +215,8 @@ func is_modal_ui_open() -> bool:
 	if leader_dialog.visible:
 		return true
 	if settlement_dialog != null and settlement_dialog.dialog != null and settlement_dialog.dialog.visible:
+		return true
+	if supply_crate_popup != null and supply_crate_popup.is_open():
 		return true
 	if start_menu != null and start_menu.is_open():
 		return true

@@ -234,7 +234,7 @@ static func direct_interact_nearby(map: Node2D, c_pawn: ColonistPawn) -> Diction
 			map._invalidate_terrain_cache()
 			map.last_event_msg = "%s %s door" % [c_pawn.display_name, "closed" if is_open else "opened"]
 			return {"ok": true, "kind": "door", "open": not is_open}
-		elif (ekind == "crate" or (ekind == "furniture" and bool(ent.get("lootable", false)))) and not bool(ent.get("looted", false)):
+		elif (ekind == "crate" or (ekind == "furniture" and bool(ent.get("lootable", false)))) and not ContainerInspector.is_entity_looted(map.sim, ent):
 			var lres := loot_crate_entity(map, c_pawn, ent)
 			if bool(lres.get("ok", false)):
 				return lres
@@ -408,7 +408,8 @@ static func dismount_pawn(map: Node2D, c_pawn: ColonistPawn) -> void:
 static func find_lootable_crate_at(sim: WorldSimulation, tile: Vector2i, floor_id: int) -> Dictionary:
 	var probe := WorldPosition.from_meters(sim.region_id, float(tile.x) + 0.5, float(tile.y) + 0.5, floor_id)
 	for ent: Dictionary in sim.streamer.find_entities_near(probe, 1.2):
-		if String(ent.get("kind", "")) == "crate" and not bool(ent.get("looted", false)):
+		var ek := String(ent.get("kind", ""))
+		if (ek == "crate" or (ek == "furniture" and bool(ent.get("lootable", false)))) and not ContainerInspector.is_entity_looted(sim, ent):
 			if Vector2i(int(ent.get("tile_x", 0)), int(ent.get("tile_y", 0))) == tile:
 				return ent
 	return {}
@@ -418,10 +419,13 @@ static func loot_crate_entity(map: Node2D, c_pawn: ColonistPawn, ent: Dictionary
 	if c_pawn == null or ent.is_empty():
 		return {"ok": false}
 	var eid := String(ent.get("entity_id", ""))
-	if eid == "" or bool(ent.get("looted", false)):
+	if eid == "" or ContainerInspector.is_entity_looted(map.sim, ent):
 		map.last_event_msg = "Crate is already empty."
 		return {"ok": false}
 	var items: Array = ent.get("items", []) if (ent.has("items") and not (ent.get("items", []) as Array).is_empty()) else ent.get("default_items", [])
+	if "supply_crate_popup" in map and map.supply_crate_popup != null and map.get_tree() != null and map.get_tree().current_scene == map and DisplayServer.get_name() != "headless":
+		map.supply_crate_popup.open_for(map, c_pawn, ent)
+		return {"ok": true, "entity_id": eid, "opened_popup": true}
 	var taken: Array[String] = []
 	for item in items:
 		var s := String(item)

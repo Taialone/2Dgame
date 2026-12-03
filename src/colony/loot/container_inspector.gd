@@ -15,6 +15,11 @@ const PROP_LABELS: Dictionary = {
 	"bed": "Bedside Stash",
 	"storage_crate": "Storage Crate",
 	"crate": "Supply Crate",
+	"sm_fridge": "Supermarket Fridge",
+	"sm_shelf_food": "Grocery Shelf",
+	"sm_shelf_supplies": "Supply Shelf",
+	"sm_crate_pallet": "Supply Pallet",
+	"sm_checkout": "Checkout Counter",
 }
 
 

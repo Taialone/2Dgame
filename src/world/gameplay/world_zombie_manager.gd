@@ -11,6 +11,7 @@ const CHASE_SPEED_MPS := 1.85
 const AGGRO_OUTDOOR_M := 15.0
 const AGGRO_INDOOR_M := 7.0
 const ATTACK_RANGE_M := 0.95
+const MARKET_BOSS_ENABLED := false
 const SHOVE_RANGE_M := 2.2
 const ZOMBIE_MAX_HP := 3
 
@@ -118,6 +119,9 @@ func update(sim: WorldSimulation, delta: float, player_indoors: bool) -> bool:
 
 	for i in zombies.size():
 		var z := zombies[i]
+		if bool(z.get("is_boss", false)) and not MARKET_BOSS_ENABLED:
+			z["state"] = "wander"
+			continue
 		var zpos := z["pos"] as WorldPosition
 		var hc := float(z["hit_cd"])
 		if hc > 0.0:
@@ -221,6 +225,9 @@ func update_colony(
 
 	for i in range(zombies.size() - 1, -1, -1):
 		var z := zombies[i]
+		if bool(z.get("is_boss", false)) and not MARKET_BOSS_ENABLED:
+			z["state"] = "wander"
+			continue
 		var zpos := z["pos"] as WorldPosition
 		var hc := float(z.get("hit_cd", 0.0))
 		if hc > 0.0:
@@ -366,6 +373,9 @@ func shove_nearby(sim: WorldSimulation, target_id: String = "") -> Dictionary:
 	var defeated := 0
 	for i in range(zombies.size() - 1, -1, -1):
 		var z := zombies[i]
+		if bool(z.get("is_boss", false)) and not MARKET_BOSS_ENABLED:
+			z["state"] = "wander"
+			continue
 		if target_id != "" and z["id"] != target_id:
 			continue
 		var zpos := z["pos"] as WorldPosition
@@ -489,6 +499,8 @@ static func _has_line_of_sight(sim: WorldSimulation, a: WorldPosition, b: WorldP
 
 
 func ensure_market_boss(sim: WorldSimulation, market_entity_id: String, sz: Vector2i) -> Dictionary:
+	if not MARKET_BOSS_ENABLED:
+		return {}
 	if sim == null or sim.streamer == null or market_entity_id == "":
 		return {}
 	var boss_id := "market_boss:" + market_entity_id
