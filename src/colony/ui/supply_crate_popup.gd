@@ -14,7 +14,13 @@ const BASE_W := 1059.0
 const BASE_H := 791.0
 const FOOTER_H := 50.0
 const TEST_SHOW_ALL_ITEMS := true
-const TEST_ALL_ITEMS: Array[String] = ["apple", "water", "bandage", "scrap", "medkit", "gem", "diamond"]
+const TEST_ALL_ITEMS: Array[String] = [
+	"apple", "water", "wood", "canned_food",
+	"bandage",
+	"scrap", "antibiotic", "components",
+	"medkit", "fuel",
+	"gem", "diamond",
+]
 
 const C_INK := Color("#121312")
 const C_AMBER := Color("#e0a938")
@@ -83,7 +89,7 @@ func _ensure_textures() -> void:
 	if _tex_slot_sealed == null:
 		_tex_slot_sealed = _load_png("res://assets/ui/v3_slot_sealed.png")
 	if _item_textures.is_empty():
-		for icon_id: String in ["apple", "water", "bandage", "medkit", "scrap", "gem", "diamond"]:
+		for icon_id: String in ["apple", "water", "bandage", "medkit", "scrap", "gem", "diamond", "canned_food", "wood", "antibiotic", "components", "fuel"]:
 			var tex := _load_png("res://assets/ui/items/%s.png" % icon_id)
 			if tex != null:
 				_item_textures[icon_id] = tex
@@ -178,10 +184,10 @@ func _item_rarity(item_id: String) -> Dictionary:
 	if "diamond" in low or "gem" in low or "ruby" in low or "gun" in low or "rifle" in low or "pistol" in low or "shotgun" in low or "weapon" in low:
 		return {"tier": 5, "color": Color("#ff4d4d"), "time": 2.20}
 	# Tier 4: Purple (Epic)
-	if "medkit" in low or "ammo" in low or "area_map" in low or "elec" in low or "armor" in low:
+	if "medkit" in low or "ammo" in low or "area_map" in low or "elec" in low or "armor" in low or "fuel" in low:
 		return {"tier": 4, "color": Color("#b968ff"), "time": 1.65}
 	# Tier 3: Blue (Rare)
-	if "scrap" in low or "metal" in low or "tool" in low:
+	if "scrap" in low or "metal" in low or "tool" in low or "component" in low or "antibiotic" in low:
 		return {"tier": 3, "color": Color("#53a7ff"), "time": 1.20}
 	# Tier 2: Green (Uncommon)
 	if "band" in low:
@@ -535,6 +541,16 @@ func _resolve_item_icon(item_id: String) -> Texture2D:
 		return _item_textures["scrap"]
 	if "water" in low and _item_textures.has("water"):
 		return _item_textures["water"]
+	if "canned" in low and _item_textures.has("canned_food"):
+		return _item_textures["canned_food"]
+	if "antibiotic" in low and _item_textures.has("antibiotic"):
+		return _item_textures["antibiotic"]
+	if "component" in low and _item_textures.has("components"):
+		return _item_textures["components"]
+	if "fuel" in low and _item_textures.has("fuel"):
+		return _item_textures["fuel"]
+	if "wood" in low and _item_textures.has("wood"):
+		return _item_textures["wood"]
 	if ("apple" in low or "food" in low) and _item_textures.has("apple"):
 		return _item_textures["apple"]
 	return null
