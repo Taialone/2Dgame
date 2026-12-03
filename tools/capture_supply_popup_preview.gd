@@ -23,10 +23,11 @@ func _initialize() -> void:
 		"items": ["apple", "water", "bandage", "scrap", "medkit", "gem", "diamond"],
 	}
 	popup.open_for(host, null, ent)
-	# Advance ~10s so all 7 rarity tiers finish scanning and reveal
-	for i in range(600):
+	# Advance ~40s of virtual ticks so all 30 items finish scanning and reveal
+	for i in range(2400):
 		popup._process(1.0 / 60.0)
-		await process_frame
+	await process_frame
+	await process_frame
 
 	var img := vp.get_texture().get_image()
 	var out := "res://previews/supply_crate_popup_preview.png"

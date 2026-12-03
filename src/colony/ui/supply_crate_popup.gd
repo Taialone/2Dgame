@@ -15,11 +15,11 @@ const BASE_H := 791.0
 const FOOTER_H := 50.0
 const TEST_SHOW_ALL_ITEMS := true
 const TEST_ALL_ITEMS: Array[String] = [
-	"apple", "water", "wood", "canned_food",
-	"bandage",
-	"scrap", "antibiotic", "components",
-	"medkit", "fuel",
-	"gem", "diamond",
+	"apple", "water", "wood", "canned_food", "cloth", "spear", "cloth_vest",
+	"bandage", "meal", "machete", "bow",
+	"scrap", "antibiotic", "components", "pistol", "bite_guard", "backpack", "toolkit", "binoculars",
+	"medkit", "fuel", "ammo", "shotgun", "area_map", "gold_watch",
+	"gem", "diamond", "rifle", "tactical_armor", "gold_bar",
 ]
 
 const C_INK := Color("#121312")
@@ -89,7 +89,13 @@ func _ensure_textures() -> void:
 	if _tex_slot_sealed == null:
 		_tex_slot_sealed = _load_png("res://assets/ui/v3_slot_sealed.png")
 	if _item_textures.is_empty():
-		for icon_id: String in ["apple", "water", "bandage", "medkit", "scrap", "gem", "diamond", "canned_food", "wood", "antibiotic", "components", "fuel"]:
+		for icon_id: String in [
+			"apple", "water", "bandage", "medkit", "scrap", "gem", "diamond",
+			"canned_food", "wood", "antibiotic", "components", "fuel",
+			"meal", "cloth", "ammo", "spear", "machete", "bow",
+			"pistol", "shotgun", "rifle", "cloth_vest", "bite_guard", "tactical_armor",
+			"backpack", "toolkit", "binoculars", "area_map", "gold_watch", "gold_bar",
+		]:
 			var tex := _load_png("res://assets/ui/items/%s.png" % icon_id)
 			if tex != null:
 				_item_textures[icon_id] = tex
@@ -181,18 +187,18 @@ func _layout_panel() -> void:
 func _item_rarity(item_id: String) -> Dictionary:
 	var low := item_id.to_lower()
 	# Tier 5: Red (Precious / Legendary)
-	if "diamond" in low or "gem" in low or "ruby" in low or "gun" in low or "rifle" in low or "pistol" in low or "shotgun" in low or "weapon" in low:
+	if "diamond" in low or "gem" in low or "ruby" in low or "rifle" in low or "tactical_armor" in low or "gold_bar" in low:
 		return {"tier": 5, "color": Color("#ff4d4d"), "time": 2.20}
 	# Tier 4: Purple (Epic)
-	if "medkit" in low or "ammo" in low or "area_map" in low or "elec" in low or "armor" in low or "fuel" in low:
+	if "medkit" in low or "ammo" in low or "area_map" in low or "elec" in low or "fuel" in low or "shotgun" in low or "gold_watch" in low:
 		return {"tier": 4, "color": Color("#b968ff"), "time": 1.65}
 	# Tier 3: Blue (Rare)
-	if "scrap" in low or "metal" in low or "tool" in low or "component" in low or "antibiotic" in low:
+	if "scrap" in low or "metal" in low or "tool" in low or "component" in low or "antibiotic" in low or "pistol" in low or "bite_guard" in low or "backpack" in low or "binocular" in low:
 		return {"tier": 3, "color": Color("#53a7ff"), "time": 1.20}
 	# Tier 2: Green (Uncommon)
-	if "band" in low:
+	if "band" in low or "meal" in low or "machete" in low or "bow" in low:
 		return {"tier": 2, "color": Color("#5fd37a"), "time": 0.85}
-	# Tier 1: White (Common) - apple, food, water, wood, cloth, etc.
+	# Tier 1: White (Common) - apple, food, water, wood, canned_food, cloth, spear, cloth_vest
 	return {"tier": 1, "color": Color("#e6e8eb"), "time": 0.50}
 
 
@@ -529,6 +535,8 @@ func _item_color(item_id: String) -> Color:
 
 func _resolve_item_icon(item_id: String) -> Texture2D:
 	var low := item_id.to_lower()
+	if _item_textures.has(low):
+		return _item_textures[low]
 	if "diamond" in low and _item_textures.has("diamond"):
 		return _item_textures["diamond"]
 	if ("gem" in low or "ruby" in low) and _item_textures.has("gem"):
