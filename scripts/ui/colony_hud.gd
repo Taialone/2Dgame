@@ -10,6 +10,7 @@ const Equipment = preload("res://src/colony/combat/colony_equipment.gd")
 const Tactics = preload("res://src/colony/combat/colony_tactics.gd")
 const Exploration = preload("res://src/colony/director/colony_exploration.gd")
 const Templates = preload("res://src/colony/building/building_templates.gd")
+const NeedsPanelRenderer = preload("res://scripts/ui/needs_panel_renderer.gd")
 
 enum ArchitectCategory {
 	NONE = 0,
@@ -355,71 +356,25 @@ func draw_colonist_needs(
 
 	if selected_pawn == null:
 		return
-	var extra_rows: int = 4 + (1 if not selected_pawn.injuries.is_empty() else 0) + (1 if not selected_pawn.traits.is_empty() else 0) + mini(3, selected_pawn.mood_reasons.size())
-	var extra_h: float = float(extra_rows) * 16.0 + (4.0 if extra_rows > 0 else 0.0)
-	var panel := Rect2(16, 208, 260, 122.0 + extra_h)
-	canvas.draw_rect(panel, Color(0.04, 0.06, 0.07, 0.88))
-	canvas.draw_rect(panel, Color(0.85, 0.68, 0.38, 0.50), false, 1.0)
-	canvas.draw_string(font, Vector2(28, 227), "NEEDS: %s (%s)" % [selected_pawn.display_name, selected_pawn.role_title], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("f5d27a"))
-	canvas.draw_string(font, Vector2(28, 243), "%s · Wealth %.0f" % [time_label, colony_wealth], HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("97aaa4"))
-
-	var bars := [
-		["Health", float(selected_pawn.hp) / float(maxi(1, selected_pawn.max_hp)), "%d/%d" % [selected_pawn.hp, selected_pawn.max_hp], Color("8bd48b") if selected_pawn.hp > 45 else Color("e05a47")],
-		["Food", selected_pawn.hunger / 100.0, "%.0f%%" % selected_pawn.hunger, Color("e6a952")],
-		["Rest", selected_pawn.rest / 100.0, "%.0f%%" % selected_pawn.rest, Color("63e0e8")],
-		["Mood", selected_pawn.morale / 100.0, "%.0f%%" % selected_pawn.morale, Color("d49ef0")],
-	]
-	for idx in bars.size():
-		var b: Array = bars[idx]
-		var y := 260.0 + float(idx) * 18.0
-		var ratio := clampf(float(b[1]), 0.0, 1.0)
-		var col := b[3] as Color
-		canvas.draw_string(font, Vector2(28, y), String(b[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("e0dfca"))
-		canvas.draw_rect(Rect2(84.0, y - 9.0, 126.0, 8.0), Color(0.12, 0.16, 0.18, 0.95))
-		canvas.draw_rect(Rect2(84.0, y - 9.0, 126.0 * ratio, 8.0), col)
-		canvas.draw_string(font, Vector2(216.0, y), String(b[2]), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, col)
-	var info_y: float = 332.0
 	var extra_cap := Leadership.get_colony_carry_bonus(canvas.colonists) if ("colonists" in canvas) else 0
 	var carry_cap := selected_pawn.get_carry_capacity(extra_cap)
 	var carry_str: String = "Carrying: %s (%d/%d)" % [selected_pawn.carrying_item_id.capitalize(), selected_pawn.carrying_count, carry_cap] if selected_pawn.carrying_item_id != "" else "Empty hands (0/%d)" % carry_cap
 	var carry_col: Color = Color("d8a962") if selected_pawn.carrying_item_id != "" else Color("97aaa4")
-	canvas.draw_string(font, Vector2(28, info_y), carry_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, carry_col)
-	info_y += 16.0
 	var bag_sum: String = selected_pawn.get_inventory_summary()
 	var bag_txt := "Bag: %s (100/type)" % bag_sum if bag_sum != "" else "Bag: Empty (100/type)"
-	canvas.draw_string(font, Vector2(28, info_y), bag_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("8bd48b") if bag_sum != "" else Color("768684"))
-	info_y += 16.0
-	var loy_txt := "Leader · Loyalty 100%" if selected_pawn.is_leader else ("STRIKE · Loyalty %.0f%%" % selected_pawn.loyalty if selected_pawn.is_on_strike else "Loyalty: %.0f%%" % selected_pawn.loyalty)
-	var loy_col := Color("ffd34d") if selected_pawn.is_leader else (Color("e05a47") if selected_pawn.is_on_strike else Color("8bd48b"))
-	canvas.draw_string(font, Vector2(28, info_y), loy_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, loy_col)
-	info_y += 16.0
 	var w_lbl := String(Equipment.get_weapon(String(selected_pawn.equipment.get("weapon", ""))).get("label", "Unarmed"))
 	var a_lbl := String(Equipment.get_armor(String(selected_pawn.equipment.get("armor", ""))).get("label", "None"))
 	var u_lbl := String(Equipment.get_utility(String(selected_pawn.equipment.get("utility", ""))).get("label", "None"))
 	var eq_txt := "Eq: %s/%s/%s" % [w_lbl.left(7), a_lbl.left(6), u_lbl.left(6)]
 	if selected_pawn.is_drafted:
 		eq_txt += " · %s" % Tactics.STANCE_LABELS[clampi(selected_pawn.combat_stance, 0, 2)]
-	canvas.draw_string(font, Vector2(28, info_y), eq_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("9bb6c9"))
-	info_y += 16.0
-	if not selected_pawn.injuries.is_empty():
-		var inj: Dictionary = selected_pawn.injuries[0]
-		var inj_status: String = "Treated" if bool(inj.get("treated", false)) else "Untreated"
-		var inj_col: Color = Color("8bd48b") if bool(inj.get("treated", false)) else Color("e05a47")
-		canvas.draw_string(font, Vector2(28, info_y), "%s · %s (%.1fd)" % [String(inj.get("label", "Injury")), inj_status, float(inj.get("remaining_days", 0.0))], HORIZONTAL_ALIGNMENT_LEFT, -1, 11, inj_col)
-		info_y += 16.0
-	if not selected_pawn.traits.is_empty():
-		var t_names: PackedStringArray = []
-		for tid: String in selected_pawn.traits:
-			t_names.append(ColonyPsychology.get_trait_label(tid))
-		canvas.draw_string(font, Vector2(28, info_y), "Traits: %s" % ", ".join(t_names), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("63e0e8"))
-		info_y += 16.0
-	for r_idx in range(mini(3, selected_pawn.mood_reasons.size())):
-		var mr: Dictionary = selected_pawn.mood_reasons[r_idx]
-		var d_val: float = float(mr.get("delta", 0.0))
-		var r_col: Color = Color("8bd48b") if d_val >= 0.0 else Color("e08568")
-		var sign_str: String = "+" if d_val >= 0.0 else ""
-		canvas.draw_string(font, Vector2(28, info_y), "%s%.0f %s" % [sign_str, d_val, String(mr.get("label", ""))], HORIZONTAL_ALIGNMENT_LEFT, -1, 10, r_col)
-		info_y += 16.0
+	var t_names: PackedStringArray = []
+	for tid: String in selected_pawn.traits:
+		t_names.append(ColonyPsychology.get_trait_label(tid))
+	NeedsPanelRenderer.draw_needs_panel(
+		canvas, font, selected_pawn, time_label, colony_wealth,
+		carry_str, carry_col, bag_txt, bag_sum != "", eq_txt, ", ".join(t_names)
+	)
 
 func draw_architect_bar(
 	canvas: CanvasItem,
