@@ -176,13 +176,22 @@ func _unhandled_input(event: InputEvent) -> void:
 func select_slot(idx: int) -> void:
 	_selected_slot = clampi(idx, 0, 9)
 	_slot_pop[_selected_slot] = 0.7
-	if _selected_slot < _stacks.size() and _map != null:
-		var it := _stacks[_selected_slot]
-		_map.last_event_msg = "Selected [%d]: %s ×%d ([U] or Click again to Use/Equip)" % [
-			(_selected_slot + 1) % 10,
-			String(it["id"]).capitalize(),
-			int(it["count"]),
-		]
+	if _map != null:
+		var pawn: ColonistPawn = _map.get_direct_controlled_pawn() if _map.has_method("get_direct_controlled_pawn") else (_map.pawn if "pawn" in _map else null)
+		if _selected_slot < _stacks.size():
+			var it := _stacks[_selected_slot]
+			var item_id := String(it["id"]).to_lower()
+			var eq_slot := ColonyEquipment.get_slot_for_item(item_id)
+			if pawn != null and not pawn.downed:
+				if eq_slot == "weapon":
+					pawn.equip_item("weapon", item_id)
+					_map.last_event_msg = "%s holding %s" % [pawn.display_name, item_id.capitalize()]
+				else:
+					pawn.equip_item("weapon", "")
+					_map.last_event_msg = "Selected [%d]: %s ×%d ([U] Use/Equip)" % [(_selected_slot + 1) % 10, item_id.capitalize(), int(it["count"])]
+		elif pawn != null and not pawn.downed:
+			pawn.equip_item("weapon", "")
+		_map.queue_redraw()
 	_canvas.queue_redraw()
 
 
@@ -219,14 +228,9 @@ func use_selected_slot() -> void:
 	# 1. Equipment (Weapon / Armor / Utility)
 	var eq_slot := ColonyEquipment.get_slot_for_item(low)
 	if eq_slot != "":
-		match eq_slot:
-			"weapon":
-				pawn.weapon_id = low
-			"armor":
-				pawn.armor_id = low
-			"utility":
-				pawn.utility_id = low
+		pawn.equip_item(eq_slot, low)
 		_map.last_event_msg = "%s equipped %s" % [pawn.display_name, id.capitalize()]
+		_map.queue_redraw()
 		_canvas.queue_redraw()
 		return
 	# 2. Consumables (Food / Water / Medical)

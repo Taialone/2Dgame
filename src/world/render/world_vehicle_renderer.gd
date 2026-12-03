@@ -8,6 +8,8 @@ const ACTOR_SCALE := 0.64
 const CAR_SCALE := 1.48
 const MOTO_SCALE := 1.48
 const GRAVE_SCALE := 0.72
+static var _held_weapon_cache: Dictionary = {}
+static var _chibi_extra_cache: Dictionary = {}
 const BOSS_ZOMBIE_FRAMES := {
 	"south": [
 		preload("res://assets/pixel/actors/zombie_boss_2x/south/frame_000.png"),
@@ -477,6 +479,9 @@ static func draw_iso_colonist(map: Node2D, c_pawn: ColonistPawn) -> void:
 			draw_flipped_actor_tex(map, tex, p_screen, flip)
 		else:
 			map.draw_circle(p_screen, 5.0 * map.zoom_level, Color("e8c468"))
+	var equipped_weapon := String(c_pawn.equipment.get("weapon", ""))
+	if equipped_weapon != "":
+		_draw_held_weapon(map, c_pawn, equipped_weapon, p_screen, fdir, walking_now)
 	if ("pending_wanderers" in map) and map.pending_wanderers.has(c_pawn):
 		map.draw_string(map.font, p_screen + Vector2(-28.0, 14.0 * map.zoom_level), "? %s [Wants to Join]" % c_pawn.display_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("ffdd66"))
 	elif map.colonists.size() > 1 or c_pawn.is_selected:
@@ -496,6 +501,105 @@ static func draw_iso_colonist(map: Node2D, c_pawn: ColonistPawn) -> void:
 		map.draw_string(map.font, Vector2(p_screen.x - 18.0, head_y), "[FIGHT]", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color("e05a47"))
 	elif not c_pawn.inventory.is_empty():
 		map.draw_string(map.font, Vector2(p_screen.x - 14.0, head_y), "[BAG]", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color("d8a962"))
+
+
+static func _get_held_weapon_tex(wid: String) -> Texture2D:
+	if _held_weapon_cache.has(wid):
+		return _held_weapon_cache[wid] as Texture2D
+	var res_path := "res://assets/ui/items/%s.png" % wid
+	var tex: Texture2D = null
+	if ResourceLoader.exists(res_path):
+		var loaded := ResourceLoader.load(res_path)
+		if loaded is Texture2D:
+			tex = loaded as Texture2D
+	if tex == null:
+		var img := Image.load_from_file(ProjectSettings.globalize_path(res_path))
+		if img != null and not img.is_empty():
+			tex = ImageTexture.create_from_image(img)
+	_held_weapon_cache[wid] = tex
+	return tex
+
+
+static func _get_chibi_extra_tex(skin_id: String, file_stem: String) -> Texture2D:
+	var key := "%s/%s" % [skin_id, file_stem]
+	if _chibi_extra_cache.has(key):
+		return _chibi_extra_cache[key] as Texture2D
+	var res_path := "res://assets/pixel/actors/chibi_skins/%s/%s.png" % [skin_id, file_stem]
+	var tex: Texture2D = null
+	if ResourceLoader.exists(res_path):
+		var loaded := ResourceLoader.load(res_path)
+		if loaded is Texture2D:
+			tex = loaded as Texture2D
+	if tex == null:
+		var abs_path := ProjectSettings.globalize_path(res_path)
+		if FileAccess.file_exists(abs_path):
+			var img := Image.load_from_file(abs_path)
+			if img != null and not img.is_empty():
+				tex = ImageTexture.create_from_image(img)
+	_chibi_extra_cache[key] = tex
+	return tex
+
+
+static func _draw_held_weapon(map: Node2D, c_pawn: ColonistPawn, wid: String, p_screen: Vector2, fdir: Vector2, walking_now: bool) -> void:
+	var wtex := _get_held_weapon_tex(wid)
+	if wtex == null:
+		return
+	var z := float(map.zoom_level)
+	var is_chibi := c_pawn.skin_id.begins_with("chibi_") or c_pawn.skin_id.begins_with("human_")
+	var face_left := fdir.x < -0.05
+	var dir_sign := -1.0 if face_left else 1.0
+	var t := float(map.elapsed)
+
+	var sway_y := sin(t * 2.8) * 0.6 * z
+	var walk_swing := sin(t * 11.0) * 0.20 if walking_now else sin(t * 2.4) * 0.05
+	var atk_pulse := 0.0
+	if c_pawn.attack_cooldown_sec > 0.35:
+		atk_pulse = clampf((c_pawn.attack_cooldown_sec - 0.35) / 0.35, 0.0, 1.0)
+	var atk_rot := (0.55 * atk_pulse if wid in ["spear", "machete"] else -0.22 * atk_pulse)
+
+	var arm_tex := _get_chibi_extra_tex(c_pawn.skin_id, "arm") if is_chibi else null
+	if arm_tex != null:
+		# Shoulder joint at pixel (48, 89) of 128x128 chibi sprite
+		var csz := 48.0 * z
+		var px_to_world := csz / 128.0
+		var shoulder_pos := p_screen + Vector2(-6.0 * z * dir_sign, -10.6 * z + sway_y)
+		# Rotate real arm forward/upward from shoulder to aim or hold weapon
+		var aim_deg := -68.0 if wid in ["pistol", "shotgun", "rifle", "bow"] else -52.0
+		var arm_rot := (deg_to_rad(aim_deg) + walk_swing + atk_rot) * dir_sign
+		var arm_hand_local := Vector2(-1.5 * z * dir_sign, 6.0 * z)
+		var hand_pos := shoulder_pos + arm_hand_local.rotated(arm_rot)
+
+		var sz_base := 26.0 if wid in ["spear", "rifle", "shotgun", "bow"] else 19.0
+		var wsz := Vector2(sz_base, sz_base) * z
+		var grip_uv := Vector2(0.28, 0.72)
+		var w_base_rot := 0.20
+		if wid in ["pistol", "shotgun", "rifle"]:
+			grip_uv = Vector2(0.26, 0.62)
+			w_base_rot = -0.04
+		elif wid == "bow":
+			grip_uv = Vector2(0.45, 0.50)
+			w_base_rot = 0.06
+		var w_rot := (w_base_rot + walk_swing * 0.8 + atk_rot) * dir_sign
+
+		# Draw weapon at real hand tip, then draw real arm gripping over the handle
+		map.draw_set_transform(hand_pos, w_rot, Vector2(dir_sign, 1.0))
+		map.draw_texture_rect(wtex, Rect2(-wsz * grip_uv, wsz), false)
+		map.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+		var arm_sz := Vector2(arm_tex.get_width(), arm_tex.get_height()) * px_to_world
+		var arm_pivot := Vector2(14.0, 6.0) * px_to_world
+		map.draw_set_transform(shoulder_pos, arm_rot, Vector2(dir_sign, 1.0))
+		map.draw_texture_rect(arm_tex, Rect2(-arm_pivot, arm_sz), false)
+		map.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		return
+
+	# Fallback for non-chibi skins without separated arm.png
+	var base_hand := Vector2(7.5 * dir_sign * z, -18.5 * z)
+	var hand_pos := p_screen + base_hand + Vector2(0.0, sway_y)
+	var wsz := Vector2(22.0, 22.0) * z
+	map.draw_set_transform(hand_pos, walk_swing * dir_sign, Vector2(dir_sign, 1.0))
+	map.draw_texture_rect(wtex, Rect2(-wsz * Vector2(0.28, 0.68), wsz), false)
+	map.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
 static func draw_iso_colonist_silhouette(map: Node2D, c_pawn: ColonistPawn) -> void:
@@ -538,6 +642,10 @@ static func _resolve_chibi_tex(map: Node2D, c_pawn: ColonistPawn, walking_now: b
 		cnt = 8
 		fps = 12.0
 	var fi := int(floor(float(map.elapsed) * fps + float(c_pawn.palette_variant) * 1.7)) % cnt
+	if String(c_pawn.equipment.get("weapon", "")) != "" and (seq == "idle" or seq == "walk"):
+		var noarm := _get_chibi_extra_tex(c_pawn.skin_id, "%s_%d_noarm" % [seq, fi])
+		if noarm != null:
+			return noarm
 	return map.player_textures.get("%s_%s_%d" % [c_pawn.skin_id, seq, fi], null) as Texture2D
 
 
