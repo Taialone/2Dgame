@@ -98,7 +98,7 @@ func _ensure_textures() -> void:
 		for icon_id: String in [
 			"apple", "water", "bandage", "medkit", "scrap", "gem", "diamond",
 			"canned_food", "wood", "antibiotic", "components", "fuel",
-			"meal", "cloth", "ammo", "spear", "machete", "bow",
+			"meal", "cloth", "ammo", "baseball_bat", "spear", "machete", "bow",
 			"pistol", "shotgun", "rifle", "cloth_vest", "bite_guard", "tactical_armor",
 			"backpack", "toolkit", "binoculars", "area_map", "gold_watch", "gold_bar",
 		]:

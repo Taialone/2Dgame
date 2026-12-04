@@ -261,8 +261,14 @@ static func draw_world(map: Node2D) -> void:
 	for tracer: Dictionary in map.combat_tracers:
 		var from_px: Vector2 = map._screen_pos(tracer["from"] as WorldPosition) - Vector2(0.0, 16.0 * map.zoom_level)
 		var to_px: Vector2 = map._screen_pos(tracer["to"] as WorldPosition) - Vector2(0.0, 16.0 * map.zoom_level)
-		var tcol := Color("f5d27a") if not bool(tracer.get("melee", false)) else Color("ff785a")
-		map.draw_line(from_px, to_px, tcol, 2.2)
+		if bool(tracer.get("melee", false)):
+			var ang := (to_px - from_px).angle()
+			var r_arc := clampf(from_px.distance_to(to_px) * 0.75, 16.0 * map.zoom_level, 34.0 * map.zoom_level)
+			var alpha := clampf(float(tracer.get("ttl", 0.16)) / 0.16, 0.0, 1.0)
+			map.draw_arc(from_px, r_arc, ang - 0.85, ang + 0.85, 10, Color(0.96, 0.90, 0.72, 0.85 * alpha), 3.0 * map.zoom_level)
+			map.draw_circle(to_px, 4.5 * map.zoom_level * alpha, Color(1.0, 0.65, 0.35, 0.75 * alpha))
+		else:
+			map.draw_line(from_px, to_px, Color("f5d27a"), 2.2)
 	OverlayRenderer.draw_orders_and_build_cursor(map, vp)
 	if map.selecting and map.placement == "":
 		map.draw_rect(Rect2(map.select_start, map.select_end - map.select_start).abs(), Color.AQUAMARINE, false)

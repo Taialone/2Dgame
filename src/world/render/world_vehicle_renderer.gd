@@ -126,8 +126,8 @@ static func preload_actor_and_vehicle_textures(
 				var zpath := "res://assets/pixel/actors/" + zname
 				if ResourceLoader.exists(zpath):
 					zombie_textures[zname] = load(zpath) as Texture2D
-	for c_prefix: String in ["chibi_1", "chibi_2", "chibi_3", "human_1", "human_2", "human_3"]:
-		for seq_pair: Array in [["idle", 6], ["walk", 8], ["slash", 6]]:
+	for c_prefix: String in ["chibi_leader", "chibi_1", "chibi_2", "chibi_3", "human_1", "human_2", "human_3"]:
+		for seq_pair: Array in [["idle", 6], ["walk", 8], ["slash", 6], ["idle_bat", 6], ["walk_bat", 8]]:
 			var seq_name := String(seq_pair[0])
 			var seq_cnt := int(seq_pair[1])
 			for fi in seq_cnt:
@@ -541,6 +541,8 @@ static func _get_chibi_extra_tex(skin_id: String, file_stem: String) -> Texture2
 
 
 static func _draw_held_weapon(map: Node2D, c_pawn: ColonistPawn, wid: String, p_screen: Vector2, fdir: Vector2, walking_now: bool) -> void:
+	if c_pawn.skin_id == "chibi_leader" and wid == "baseball_bat":
+		return
 	var wtex := _get_held_weapon_tex(wid)
 	if wtex == null:
 		return
@@ -553,9 +555,9 @@ static func _draw_held_weapon(map: Node2D, c_pawn: ColonistPawn, wid: String, p_
 	var sway_y := sin(t * 2.8) * 0.6 * z
 	var walk_swing := sin(t * 11.0) * 0.20 if walking_now else sin(t * 2.4) * 0.05
 	var atk_pulse := 0.0
-	if c_pawn.attack_cooldown_sec > 0.35:
-		atk_pulse = clampf((c_pawn.attack_cooldown_sec - 0.35) / 0.35, 0.0, 1.0)
-	var atk_rot := (0.55 * atk_pulse if wid in ["spear", "machete"] else -0.22 * atk_pulse)
+	if c_pawn.attack_cooldown_sec > 0.25:
+		atk_pulse = clampf((c_pawn.attack_cooldown_sec - 0.25) / 0.35, 0.0, 1.0)
+	var atk_rot := (1.35 * sin(atk_pulse * PI) if wid in ["baseball_bat", "spear", "machete"] else -0.22 * atk_pulse)
 
 	var arm_tex := _get_chibi_extra_tex(c_pawn.skin_id, "arm") if is_chibi else null
 	if arm_tex != null:
@@ -594,11 +596,11 @@ static func _draw_held_weapon(map: Node2D, c_pawn: ColonistPawn, wid: String, p_
 		return
 
 	# Fallback for non-chibi skins without separated arm.png
-	var base_hand := Vector2(7.5 * dir_sign * z, -18.5 * z)
+	var base_hand := Vector2(8.5 * dir_sign * z, -12.5 * z) if is_chibi else Vector2(7.5 * dir_sign * z, -18.5 * z)
 	var hand_pos := p_screen + base_hand + Vector2(0.0, sway_y)
-	var wsz := Vector2(22.0, 22.0) * z
-	map.draw_set_transform(hand_pos, walk_swing * dir_sign, Vector2(dir_sign, 1.0))
-	map.draw_texture_rect(wtex, Rect2(-wsz * Vector2(0.28, 0.68), wsz), false)
+	var wsz := Vector2(24.0 if wid == "baseball_bat" else 22.0, 24.0 if wid == "baseball_bat" else 22.0) * z
+	map.draw_set_transform(hand_pos, (walk_swing + atk_rot) * dir_sign, Vector2(dir_sign, 1.0))
+	map.draw_texture_rect(wtex, Rect2(-wsz * Vector2(0.28, 0.72), wsz), false)
 	map.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
@@ -633,16 +635,21 @@ static func _resolve_chibi_tex(map: Node2D, c_pawn: ColonistPawn, walking_now: b
 	var seq := "idle"
 	var cnt := 6
 	var fps := 6.0
-	if c_pawn.state == ColonistPawn.State.WORKING or c_pawn.state == ColonistPawn.State.FIGHTING:
+	if c_pawn.state == ColonistPawn.State.WORKING or c_pawn.state == ColonistPawn.State.FIGHTING or c_pawn.attack_cooldown_sec > 0.15:
 		seq = "slash"
 		cnt = 6
-		fps = 10.0
+		fps = 12.0
 	elif walking_now:
 		seq = "walk"
 		cnt = 8
 		fps = 12.0
 	var fi := int(floor(float(map.elapsed) * fps + float(c_pawn.palette_variant) * 1.7)) % cnt
-	if String(c_pawn.equipment.get("weapon", "")) != "" and (seq == "idle" or seq == "walk"):
+	var eq_weapon := String(c_pawn.equipment.get("weapon", ""))
+	if c_pawn.skin_id == "chibi_leader" and eq_weapon == "baseball_bat" and (seq == "idle" or seq == "walk"):
+		var bat_tex := map.player_textures.get("%s_%s_bat_%d" % [c_pawn.skin_id, seq, fi], null) as Texture2D
+		if bat_tex != null:
+			return bat_tex
+	if eq_weapon != "" and (seq == "idle" or seq == "walk"):
 		var noarm := _get_chibi_extra_tex(c_pawn.skin_id, "%s_%d_noarm" % [seq, fi])
 		if noarm != null:
 			return noarm

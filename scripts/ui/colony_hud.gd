@@ -87,6 +87,7 @@ const VARIANT_SWATCHES: Array[Color] = [
 ]
 
 const SKIN_OPTIONS := [
+	["chibi_leader", "Leader"],
 	["human_1", "Ranger 1"],
 	["human_2", "Ranger 2"],
 	["human_3", "Ranger 3"],

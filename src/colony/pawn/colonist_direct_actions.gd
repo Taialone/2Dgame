@@ -144,7 +144,9 @@ static func direct_attack_toward(map: Node2D, c_pawn: ColonistPawn, click_px: Ve
 		c_pawn.facing = FloatingOrigin.meters_to_iso(aim_metric).normalized()
 	var wid := String(c_pawn.equipment.get("weapon", ""))
 	var wspec := Equipment.get_weapon(wid)
-	var eff_range := 2.0 if wid == "" else float(wspec.get("range_m", 2.0))
+	var eff_range := 1.6 if wid == "" else float(wspec.get("range_m", 1.6))
+	var is_melee_w := wid == "" or String(wspec.get("kind", "")) == "melee"
+	var reach := eff_range + (0.15 if is_melee_w else 0.5)
 	var best_z: Dictionary = {}
 	var best_score := INF
 	for z: Dictionary in map.zombie_mgr.zombies:
@@ -154,20 +156,20 @@ static func direct_attack_toward(map: Node2D, c_pawn: ColonistPawn, click_px: Ve
 		var zscr: Vector2 = map._screen_pos(zpos)
 		var hit_box := Rect2(zscr - Vector2(18, 48) * map.zoom_level, Vector2(36, 52) * map.zoom_level)
 		var d := c_pawn.pos.distance_meters_to(zpos)
-		if d > eff_range + 0.5:
+		if d > reach:
 			continue
 		if hit_box.has_point(click_px):
 			best_z = z
 			break
 		var zvec := Vector2(float(zpos.east_mm - c_pawn.pos.east_mm), float(zpos.north_mm - c_pawn.pos.north_mm))
 		var dot_val := 1.0 if zvec.length_squared() <= 0.0001 else aim_metric.dot(zvec.normalized())
-		if (dot_val >= 0.35 or d <= 2.0) and d < best_score:
+		if (dot_val >= 0.35 or d <= 1.6) and d < best_score:
 			best_score = d
 			best_z = z
 	if best_z.is_empty():
 		map.last_event_msg = "%s swings/aims — no zombie in range" % c_pawn.display_name
 		return {"hit": false}
-	var atk: Dictionary = map.zombie_mgr.colonist_attack_nearest(map.sim, c_pawn, best_z, eff_range + 0.5)
+	var atk: Dictionary = map.zombie_mgr.colonist_attack_nearest(map.sim, c_pawn, best_z, reach)
 	if bool(atk.get("hit", false)):
 		if float(atk.get("noise_m", 0.0)) > 0.0:
 			map.zombie_mgr.alert_noise(c_pawn.pos, float(atk["noise_m"]))

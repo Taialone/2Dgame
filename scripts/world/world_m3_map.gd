@@ -292,8 +292,11 @@ func _load_world_mode(national_mode: bool) -> void:
 	pawn.role_title = "Leader"
 	pawn.profession = "leader"
 	pawn.is_leader = true
-	pawn.skin_id = "human_1"
+	pawn.skin_id = "chibi_leader"
 	pawn.loyalty = 100.0
+	if not sim.player_inventory.has("baseball_bat"):
+		sim.player_inventory.insert(0, "baseball_bat")
+	pawn.equip_item("weapon", "baseball_bat")
 	commander_mode = false
 	direct_control_pawn_id = ""
 	sim.player_pos = pawn.pos

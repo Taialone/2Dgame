@@ -3,7 +3,8 @@ extends RefCounted
 ## Equipment catalog for colonist weapon, armor, and utility slots.
 
 const WEAPONS: Dictionary = {
-	"": {"id": "", "label": "Unarmed", "kind": "unarmed", "damage": 1, "range_m": 7.5, "melee_range_m": 1.8, "cooldown": 0.85, "melee_cooldown": 0.65, "knockback_mm": 900, "noise_m": 0.0, "uses_ammo": false, "ammo_per_shot": 0},
+	"": {"id": "", "label": "Unarmed", "kind": "unarmed", "damage": 1, "range_m": 1.8, "melee_range_m": 1.8, "cooldown": 0.85, "melee_cooldown": 0.65, "knockback_mm": 900, "noise_m": 0.0, "uses_ammo": false, "ammo_per_shot": 0},
+	"baseball_bat": {"id": "baseball_bat", "label": "Baseball Bat", "kind": "melee", "damage": 1, "range_m": 1.45, "cooldown": 0.50, "knockback_mm": 800, "noise_m": 1.0, "uses_ammo": false, "ammo_per_shot": 0},
 	"machete": {"id": "machete", "label": "Machete", "kind": "melee", "damage": 2, "range_m": 1.8, "cooldown": 0.55, "knockback_mm": 1200, "noise_m": 0.0, "uses_ammo": false, "ammo_per_shot": 0},
 	"spear": {"id": "spear", "label": "Spear", "kind": "melee", "damage": 2, "range_m": 2.3, "cooldown": 0.65, "knockback_mm": 1800, "noise_m": 0.0, "uses_ammo": false, "ammo_per_shot": 0},
 	"bow": {"id": "bow", "label": "Recurve Bow", "kind": "ranged", "damage": 2, "range_m": 9.5, "cooldown": 0.90, "knockback_mm": 0, "noise_m": 2.0, "uses_ammo": false, "ammo_per_shot": 0},
