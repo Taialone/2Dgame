@@ -29,7 +29,7 @@ static func draw_field_or_commander_bar(
 	if hud == null or not hud.field_mode:
 		return false
 	hud._button_rects.clear()
-	var bar_y := viewport_size.y - 102.0
+	var bar_y := viewport_size.y - 152.0
 	var x := 16.0
 	var btn_h := 28.0
 	var gap := 6.0

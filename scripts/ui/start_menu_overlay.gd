@@ -119,7 +119,7 @@ func setup(parent: Node2D) -> void:
 	var quick_row := HBoxContainer.new()
 	quick_row.add_theme_constant_override("separation", 6)
 	for spec: Array in [
-		["Chỉ Huy [B]", func(): close(); if _map != null and "colony_hud" in _map: _map.colony_hud.commander_overlay_open = not _map.colony_hud.commander_overlay_open; _map.queue_redraw()],
+		["Chỉ Huy [Tab]", func(): close(); if _map != null and "colony_hud" in _map: _map.colony_hud.commander_overlay_open = not _map.colony_hud.commander_overlay_open; _map.queue_redraw()],
 		["Hộ Tống [Q]", func(): if _map != null and _map.has_method("cycle_escort_stance"): _map.cycle_escort_stance(); _map.queue_redraw()],
 		["Khu Dân Cư", func(): close(); if _map != null and "colony_hud" in _map: _map.colony_hud.show_factions_tab = not _map.colony_hud.show_factions_tab; _map.queue_redraw()],
 		["Lưu", func(): _on_save_pressed()],
@@ -132,10 +132,26 @@ func setup(parent: Node2D) -> void:
 		quick_row.add_child(qb)
 	_settings_box.add_child(quick_row)
 
+	var cmd_row := HBoxContainer.new()
+	cmd_row.add_theme_constant_override("separation", 6)
+	for cspec: Array in [
+		["Xây Nhà", func(): close(); _open_commander_category(1)],
+		["Nội Thất", func(): close(); _open_commander_category(2)],
+		["Chiếm Nhà", func(): close(); _open_commander_tool("adapt_building")],
+		["Phá Dỡ", func(): close(); _open_commander_tool("demolish_building")],
+		["Nhân Sự", func(): close(); if _map != null and "colony_hud" in _map: _map.colony_hud.commander_overlay_open = true; _map.colony_hud.show_people_tab = true; _map.queue_redraw()],
+	]:
+		var cb := Button.new()
+		cb.text = String(cspec[0])
+		cb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cb.pressed.connect(cspec[1] as Callable)
+		cmd_row.add_child(cb)
+	_settings_box.add_child(cmd_row)
+
 	var controls_lbl := Label.new()
 	controls_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	controls_lbl.add_theme_font_size_override("font_size", 11)
-	controls_lbl.text = "Phím tắt: 1-0 Chọn Hotbar · U Dùng/Trang bị · E Vào nhà/Lục đồ · WASD Camera · L Leader/Auto · B Chỉ Huy · Q Hộ tống · Space Tạm dừng"
+	controls_lbl.text = "Phím tắt: 1-0 Chọn Hotbar · B Mở Balo · U Dùng/Trang bị · E Vào nhà/Lục đồ · WASD Camera · Tab Chỉ Huy · Q Hộ tống · Space Tạm dừng"
 	_settings_box.add_child(controls_lbl)
 
 	_back_btn = Button.new()
@@ -285,3 +301,18 @@ func _on_settings_back() -> void:
 func _on_quit_pressed() -> void:
 	if _map != null and _map.is_inside_tree():
 		_map.get_tree().quit(0)
+
+
+func _open_commander_category(cat: int) -> void:
+	if _map != null and "colony_hud" in _map and _map.colony_hud != null:
+		_map.colony_hud.commander_overlay_open = true
+		_map.colony_hud.active_category = cat
+		_map.queue_redraw()
+
+
+func _open_commander_tool(tool_id: String) -> void:
+	if _map != null and "colony_hud" in _map and _map.colony_hud != null:
+		_map.colony_hud.commander_overlay_open = true
+		_map.colony_hud.selected_tool_id = tool_id
+		_map.placement = tool_id
+		_map.queue_redraw()

@@ -363,9 +363,7 @@ static func handle_key_input(map: Node2D, event: InputEvent) -> void:
 		KEY_P:
 			_select_architect_tool(map, ColonyHud.ArchitectCategory.ZONES, "zone_stockpile", "Stockpile [P]: Drag left mouse to paint storage area · Right-Click / Esc: Cancel")
 		KEY_B:
-			if map.colony_hud.field_mode:
-				toggle_commander_overlay(map)
-			else:
+			if not map.colony_hud.field_mode:
 				_select_architect_tool(map, ColonyHud.ArchitectCategory.STRUCTURE, "tpl_cap4_small", "Small House 4x4 [B]: Click to place · [U] Rotate · Right-Click / Esc: Cancel")
 		KEY_J:
 			_select_architect_tool(map, ColonyHud.ArchitectCategory.ZONES, "zone_home", "Home Zone [J]: Drag left mouse to paint Home area · Right-Click / Esc: Cancel")

@@ -3,8 +3,13 @@ extends CanvasLayer
 ## Minecraft-style 10-slot bottom hotbar synced with sim.player_inventory.
 ## Supports stacking, click/key selection (1..9, 0), and using/equipping items.
 
+const BackpackPanelRenderer = preload("res://src/colony/ui/backpack_panel_renderer.gd")
+
 const BASE_W := 978.0
 const BASE_H := 116.0
+const BAG_SLOT_W := 100.0
+const BAG_GAP := 14.0
+const BAR_OFFSET_X := 114.0
 const SLOT_CENTERS_X: Array[float] = [72.0, 165.0, 258.0, 350.0, 442.0, 534.0, 626.0, 719.0, 811.0, 904.0]
 const SLOT_FRAME_W := 90.0
 const SLOT_POCKET_W := 74.0
@@ -16,15 +21,35 @@ const C_MUTED := Color("#9c988b")
 var _map: Node2D = null
 var _selected_slot: int = 0
 var _hover_slot: int = -1
+var _hover_bag_btn: bool = false
+var _backpack_open: bool = false
+var _bag_hover_slot: int = -1
 var _ui_scale: float = 0.66
 var _last_inv_sig: String = ""
-var _stacks: Array[Dictionary] = [] # [{id, count}]
+var _stacks: Array[Dictionary] = [] # 10 slots for hotbar ({} if empty)
+var _all_stacks: Array[Dictionary] = [] # 20 slots for backpack ({} if empty)
+var _slot_order: Array[String] = [] # 30 slots: 0..9 hotbar, 10..29 backpack
 var _slot_pop: Array[float] = []
+var _drag_start_slot: int = -1
+var _drag_active: bool = false
+var _drag_press_pos: Vector2 = Vector2.ZERO
+var _drag_mouse_pos: Vector2 = Vector2.ZERO
 
 var _tex_bar: Texture2D = null
 var _tex_active: Texture2D = null
+var _tex_backpack_panel: Texture2D = null
 var _item_textures: Dictionary = {}
 var _canvas: _HotbarCanvas = null
+var _bag_canvas: _BackpackCanvas = null
+var _drag_canvas: _DragOverlayCanvas = null
+
+
+class _DragOverlayCanvas extends Control:
+	var owner_hud: PlayerHotbarHud = null
+
+	func _draw() -> void:
+		if owner_hud != null:
+			owner_hud._draw_drag_ghost(self)
 
 
 class _HotbarCanvas extends Control:
@@ -37,6 +62,18 @@ class _HotbarCanvas extends Control:
 	func _gui_input(event: InputEvent) -> void:
 		if owner_hud != null:
 			owner_hud._handle_input(event)
+
+
+class _BackpackCanvas extends Control:
+	var owner_hud: PlayerHotbarHud = null
+
+	func _draw() -> void:
+		if owner_hud != null:
+			owner_hud._draw_backpack(self)
+
+	func _gui_input(event: InputEvent) -> void:
+		if owner_hud != null:
+			owner_hud._handle_backpack_input(event)
 
 
 func _load_png(res_path: String) -> Texture2D:
@@ -55,6 +92,8 @@ func _ensure_textures() -> void:
 		_tex_bar = _load_png("res://assets/ui/hotbar_10_bg.png")
 	if _tex_active == null:
 		_tex_active = _load_png("res://assets/ui/hotbar_slot_active.png")
+	if _tex_backpack_panel == null:
+		_tex_backpack_panel = _load_png("res://assets/ui/backpack_panel_bg.png")
 	if _item_textures.is_empty():
 		for icon_id: String in [
 			"apple", "water", "bandage", "medkit", "scrap", "gem", "diamond",
@@ -79,6 +118,22 @@ func setup(map_node: Node2D) -> void:
 	_canvas.owner_hud = self
 	_canvas.mouse_filter = Control.MOUSE_FILTER_PASS
 	add_child(_canvas)
+
+	_bag_canvas = _BackpackCanvas.new()
+	_bag_canvas.owner_hud = self
+	_bag_canvas.mouse_filter = Control.MOUSE_FILTER_STOP
+	_bag_canvas.visible = false
+	add_child(_bag_canvas)
+
+	_drag_canvas = _DragOverlayCanvas.new()
+	_drag_canvas.owner_hud = self
+	_drag_canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_drag_canvas.visible = false
+	add_child(_drag_canvas)
+
+	_slot_order.resize(30)
+	_slot_order.fill("")
+
 	_layout()
 	_sync_inventory(true)
 
@@ -92,10 +147,23 @@ func _layout() -> void:
 	elif _map != null and _map.is_inside_tree():
 		vp = _map.get_viewport_rect().size
 	_ui_scale = clampf((vp.x * 0.38) / BASE_W, 0.50, 0.78)
-	var w := BASE_W * _ui_scale
+	var total_w := (BAR_OFFSET_X + BASE_W) * _ui_scale
 	var h := BASE_H * _ui_scale
-	_canvas.size = Vector2(w, h + 22.0)
-	_canvas.position = Vector2((vp.x - w) * 0.5, vp.y - h - 26.0)
+	_canvas.size = Vector2(total_w, h + 22.0)
+	_canvas.position = Vector2((vp.x - total_w) * 0.5, vp.y - h - 26.0)
+	if _bag_canvas != null:
+		var bw := clampf(vp.x * 0.56, 620.0, 880.0)
+		var bh := bw / BackpackPanelRenderer.PANEL_ASPECT
+		var max_bh := maxf(320.0, _canvas.position.y - 24.0)
+		if bh > max_bh:
+			bh = max_bh
+			bw = bh * BackpackPanelRenderer.PANEL_ASPECT
+		_bag_canvas.size = Vector2(bw, bh)
+		_bag_canvas.position = Vector2((vp.x - bw) * 0.5, maxf(16.0, (_canvas.position.y - bh) * 0.5))
+		_bag_canvas.visible = _backpack_open
+	if _drag_canvas != null:
+		_drag_canvas.position = Vector2.ZERO
+		_drag_canvas.size = vp
 
 
 func _process(delta: float) -> void:
@@ -127,7 +195,8 @@ func _sync_inventory(force: bool) -> void:
 		return
 	var prev_counts := {}
 	for st: Dictionary in _stacks:
-		prev_counts[String(st["id"])] = int(st["count"])
+		if not st.is_empty():
+			prev_counts[String(st["id"])] = int(st["count"])
 	_last_inv_sig = sig
 
 	var order: Array[String] = []
@@ -141,14 +210,69 @@ func _sync_inventory(force: bool) -> void:
 			counts[id] = 0
 		counts[id] = int(counts[id]) + 1
 
+	if _slot_order.size() != 30:
+		_slot_order.resize(30)
+		_slot_order.fill("")
+	for i in range(30):
+		var sid := _slot_order[i]
+		if sid != "" and not counts.has(sid):
+			_slot_order[i] = ""
+	for id: String in order:
+		if not _slot_order.has(id):
+			for i in range(30):
+				if _slot_order[i] == "":
+					_slot_order[i] = id
+					break
+
+	_rebuild_stacks_from_counts(counts, prev_counts, force)
+
+
+func _rebuild_stacks_from_counts(counts: Dictionary, prev_counts: Dictionary = {}, force: bool = true) -> void:
 	_stacks.clear()
-	for i in range(mini(10, order.size())):
-		var id := order[i]
-		var cnt := int(counts[id])
-		_stacks.append({"id": id, "count": cnt})
-		if not force and cnt > int(prev_counts.get(id, 0)):
-			_slot_pop[i] = 1.0
+	_all_stacks.clear()
+	_stacks.resize(10)
+	_all_stacks.resize(20)
+	for i in range(10):
+		var id := _slot_order[i]
+		if id != "" and counts.has(id):
+			var cnt := int(counts[id])
+			_stacks[i] = {"id": id, "count": cnt}
+			if not force and cnt > int(prev_counts.get(id, 0)):
+				_slot_pop[i] = 1.0
+		else:
+			_stacks[i] = {}
+	for i in range(20):
+		var id := _slot_order[10 + i]
+		if id != "" and counts.has(id):
+			_all_stacks[i] = {"id": id, "count": int(counts[id])}
+		else:
+			_all_stacks[i] = {}
 	_canvas.queue_redraw()
+	if _bag_canvas != null and _backpack_open:
+		_bag_canvas.queue_redraw()
+
+
+func _current_counts() -> Dictionary:
+	var counts := {}
+	if _map != null and "sim" in _map and _map.sim != null:
+		for raw: Variant in _map.sim.player_inventory:
+			var id := String(raw)
+			if id != "":
+				counts[id] = int(counts.get(id, 0)) + 1
+	return counts
+
+
+func _swap_slots(src_slot: int, dst_slot: int) -> void:
+	if src_slot < 0 or src_slot >= 30 or dst_slot < 0 or dst_slot >= 30 or src_slot == dst_slot:
+		return
+	var tmp := _slot_order[src_slot]
+	_slot_order[src_slot] = _slot_order[dst_slot]
+	_slot_order[dst_slot] = tmp
+	_rebuild_stacks_from_counts(_current_counts())
+	if dst_slot < 10:
+		select_slot(dst_slot)
+	elif src_slot < 10 and src_slot == _selected_slot:
+		select_slot(_selected_slot)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -171,6 +295,23 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif kev.keycode == KEY_U:
 			use_selected_slot()
 			get_viewport().set_input_as_handled()
+		elif kev.keycode == KEY_B:
+			toggle_backpack()
+			get_viewport().set_input_as_handled()
+		elif kev.keycode == KEY_ESCAPE and _backpack_open:
+			toggle_backpack(false)
+			get_viewport().set_input_as_handled()
+
+
+func toggle_backpack(force_state: Variant = null) -> void:
+	_backpack_open = not _backpack_open if force_state == null else bool(force_state)
+	_bag_hover_slot = -1
+	if _bag_canvas != null:
+		_bag_canvas.visible = _backpack_open
+		if _backpack_open:
+			_bag_canvas.queue_redraw()
+	if _canvas != null:
+		_canvas.queue_redraw()
 
 
 func select_slot(idx: int) -> void:
@@ -178,7 +319,7 @@ func select_slot(idx: int) -> void:
 	_slot_pop[_selected_slot] = 0.7
 	if _map != null:
 		var pawn: ColonistPawn = _map.get_direct_controlled_pawn() if _map.has_method("get_direct_controlled_pawn") else (_map.pawn if "pawn" in _map else null)
-		if _selected_slot < _stacks.size():
+		if _selected_slot < _stacks.size() and not _stacks[_selected_slot].is_empty():
 			var it := _stacks[_selected_slot]
 			var item_id := String(it["id"]).to_lower()
 			var eq_slot := ColonyEquipment.get_slot_for_item(item_id)
@@ -195,19 +336,90 @@ func select_slot(idx: int) -> void:
 	_canvas.queue_redraw()
 
 
+func _input(event: InputEvent) -> void:
+	if not visible or _drag_start_slot < 0:
+		return
+	if event is InputEventMouseMotion:
+		var mpos := (event as InputEventMouseMotion).position
+		_drag_mouse_pos = mpos
+		if not _drag_active and mpos.distance_to(_drag_press_pos) > 6.0:
+			_drag_active = true
+			if _drag_canvas != null:
+				_drag_canvas.visible = true
+		if _drag_active:
+			if _canvas != null:
+				_hover_slot = _hit_test(mpos - _canvas.position)
+				_canvas.queue_redraw()
+			if _backpack_open and _bag_canvas != null:
+				_bag_hover_slot = BackpackPanelRenderer.hit_test(_bag_canvas.size, mpos - _bag_canvas.position)
+				_bag_canvas.queue_redraw()
+			if _drag_canvas != null:
+				_drag_canvas.queue_redraw()
+	elif event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_LEFT and not mb.pressed:
+			var src := _drag_start_slot
+			var was_drag := _drag_active
+			_cancel_drag()
+			if was_drag:
+				var dst := _global_hit_slot(mb.position)
+				if dst >= 0 and dst != src:
+					_swap_slots(src, dst)
+				get_viewport().set_input_as_handled()
+			else:
+				if src < 10:
+					if src == _selected_slot:
+						use_selected_slot()
+					else:
+						select_slot(src)
+				else:
+					var bi := src - 10
+					if bi >= 0 and bi < _all_stacks.size() and not _all_stacks[bi].is_empty():
+						use_item_by_id(String(_all_stacks[bi]["id"]))
+				get_viewport().set_input_as_handled()
+
+
+func _cancel_drag() -> void:
+	_drag_start_slot = -1
+	_drag_active = false
+	if _drag_canvas != null:
+		_drag_canvas.visible = false
+		_drag_canvas.queue_redraw()
+
+
+func _global_hit_slot(gpos: Vector2) -> int:
+	if _backpack_open and _bag_canvas != null:
+		var bi := BackpackPanelRenderer.hit_test(_bag_canvas.size, gpos - _bag_canvas.position)
+		if bi >= 0:
+			return 10 + bi
+	if _canvas != null:
+		var hi := _hit_test(gpos - _canvas.position)
+		if hi >= 0:
+			return hi
+	return -1
+
+
 func _handle_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion:
 		var mpos := (event as InputEventMouseMotion).position
 		_hover_slot = _hit_test(mpos)
+		_hover_bag_btn = _bag_btn_rect().has_point(mpos)
 		_canvas.queue_redraw()
 	elif event is InputEventMouseButton and event.pressed:
 		var mb := event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_LEFT and _bag_btn_rect().has_point(mb.position):
+			toggle_backpack()
+			get_viewport().set_input_as_handled()
+			return
 		var idx := _hit_test(mb.position)
 		if idx < 0:
 			return
 		if mb.button_index == MOUSE_BUTTON_LEFT:
-			if idx == _selected_slot:
-				use_selected_slot()
+			if idx < _stacks.size() and not _stacks[idx].is_empty():
+				_drag_start_slot = idx
+				_drag_active = false
+				_drag_press_pos = _canvas.position + mb.position
+				_drag_mouse_pos = _drag_press_pos
 			else:
 				select_slot(idx)
 			get_viewport().set_input_as_handled()
@@ -217,10 +429,40 @@ func _handle_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 
 
-func use_selected_slot() -> void:
-	if _map == null or _map.sim == null or _selected_slot >= _stacks.size():
+func _handle_backpack_input(event: InputEvent) -> void:
+	if not _backpack_open or _bag_canvas == null:
 		return
-	var id := String(_stacks[_selected_slot]["id"])
+	if event is InputEventMouseMotion:
+		var mpos := (event as InputEventMouseMotion).position
+		_bag_hover_slot = BackpackPanelRenderer.hit_test(_bag_canvas.size, mpos)
+		_bag_canvas.queue_redraw()
+	elif event is InputEventMouseButton and event.pressed:
+		var mb := event as InputEventMouseButton
+		var idx := BackpackPanelRenderer.hit_test(_bag_canvas.size, mb.position)
+		if idx < 0:
+			return
+		if mb.button_index == MOUSE_BUTTON_LEFT:
+			if idx < _all_stacks.size() and not _all_stacks[idx].is_empty():
+				_drag_start_slot = 10 + idx
+				_drag_active = false
+				_drag_press_pos = _bag_canvas.position + mb.position
+				_drag_mouse_pos = _drag_press_pos
+			get_viewport().set_input_as_handled()
+		elif mb.button_index == MOUSE_BUTTON_RIGHT:
+			if idx < _all_stacks.size() and not _all_stacks[idx].is_empty():
+				use_item_by_id(String(_all_stacks[idx]["id"]))
+			get_viewport().set_input_as_handled()
+
+
+func use_selected_slot() -> void:
+	if _selected_slot >= _stacks.size() or _stacks[_selected_slot].is_empty():
+		return
+	use_item_by_id(String(_stacks[_selected_slot]["id"]))
+
+
+func use_item_by_id(id: String) -> void:
+	if _map == null or _map.sim == null or id == "":
+		return
 	var pawn: ColonistPawn = _map.get_direct_controlled_pawn() if _map.has_method("get_direct_controlled_pawn") else _map.pawn
 	if pawn == null or pawn.downed:
 		return
@@ -254,8 +496,14 @@ func _consume_one(id: String) -> void:
 		_map.sim.player_inventory.remove_at(idx)
 
 
+func _bag_btn_rect() -> Rect2:
+	var sx := _ui_scale
+	var pad_y := ((BASE_H - BAG_SLOT_W) * 0.5) * sx
+	return Rect2(Vector2(0.0, pad_y), Vector2(BAG_SLOT_W * sx, BAG_SLOT_W * sx))
+
+
 func _slot_center(idx: int) -> Vector2:
-	return Vector2(SLOT_CENTERS_X[idx] * _ui_scale, (BASE_H * 0.5) * _ui_scale)
+	return Vector2((BAR_OFFSET_X + SLOT_CENTERS_X[idx]) * _ui_scale, (BASE_H * 0.5) * _ui_scale)
 
 
 func _slot_rect(idx: int) -> Rect2:
@@ -284,11 +532,34 @@ func _resolve_icon(item_id: String) -> Texture2D:
 	return null
 
 
+func _draw_backpack(c: Control) -> void:
+	_ensure_textures()
+	BackpackPanelRenderer.draw_panel(c, _tex_backpack_panel, _all_stacks, _bag_hover_slot, Callable(self, "_resolve_icon"))
+
+
 func _draw_hotbar(c: Control) -> void:
 	_ensure_textures()
 	var sx := _ui_scale
 	var font := ThemeDB.fallback_font
-	var bar_rect := Rect2(Vector2.ZERO, Vector2(BASE_W * sx, BASE_H * sx))
+
+	# Separate Backpack slot on the left of the 10-slot hotbar
+	var bag_r := _bag_btn_rect()
+	# Solid dark pocket backing for left Backpack slot
+	c.draw_rect(bag_r, Color(0.06, 0.08, 0.09, 0.96), true)
+	c.draw_rect(bag_r, C_AMBER if (_backpack_open or _hover_bag_btn) else Color("#4b5946"), false, 2.0 * sx)
+	var bag_tex := _resolve_icon("backpack")
+	if bag_tex != null:
+		var bpad := bag_r.size.x * 0.16
+		c.draw_texture_rect(bag_tex, Rect2(bag_r.position + Vector2(bpad, bpad), bag_r.size - Vector2(bpad * 2.0, bpad * 2.0)), false)
+	c.draw_string(font, bag_r.position + Vector2(6.0 * sx, 15.0 * sx), "B", HORIZONTAL_ALIGNMENT_LEFT, -1, maxi(9, int(round(12.0 * sx))), C_AMBER if _backpack_open else C_MUTED)
+	var filled_bag := 0
+	for bst: Dictionary in _all_stacks:
+		if not bst.is_empty():
+			filled_bag += 1
+	var bag_cnt_txt := "%d/20" % mini(20, filled_bag)
+	c.draw_string(font, bag_r.end - Vector2(30.0 * sx, 5.0 * sx), bag_cnt_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, maxi(8, int(round(10.0 * sx))), C_TEXT)
+
+	var bar_rect := Rect2(Vector2(BAR_OFFSET_X * sx, 0.0), Vector2(BASE_W * sx, BASE_H * sx))
 	if _tex_bar != null:
 		c.draw_texture_rect(_tex_bar, bar_rect, false)
 
@@ -309,7 +580,7 @@ func _draw_hotbar(c: Control) -> void:
 		var key_lbl := str((i + 1) % 10)
 		c.draw_string(font, rect.position + Vector2(4.0 * sx, 13.0 * sx), key_lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, maxi(9, int(round(11.0 * sx))), C_AMBER if i == _selected_slot else C_MUTED)
 
-		if i < _stacks.size():
+		if i < _stacks.size() and not _stacks[i].is_empty():
 			var item_id := String(_stacks[i]["id"])
 			var cnt := int(_stacks[i]["count"])
 			var tex := _resolve_icon(item_id)
@@ -323,6 +594,21 @@ func _draw_hotbar(c: Control) -> void:
 				c.draw_string(font, rect.end - Vector2(24.0 * sx, 4.0 * sx), cnt_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, maxi(10, int(round(12.0 * sx))), C_TEXT)
 
 	# Selected item name label below bar
-	if _selected_slot < _stacks.size():
+	if _selected_slot < _stacks.size() and not _stacks[_selected_slot].is_empty():
 		var sel_id := String(_stacks[_selected_slot]["id"]).capitalize()
-		c.draw_string(font, Vector2(0.0, BASE_H * sx + 16.0), "%s · [U] Dùng / Trang bị" % sel_id, HORIZONTAL_ALIGNMENT_CENTER, int(BASE_W * sx), 12, C_TEXT)
+		c.draw_string(font, Vector2(BAR_OFFSET_X * sx, BASE_H * sx + 16.0), "%s · [U] Dùng / Trang bị · [B] Balo" % sel_id, HORIZONTAL_ALIGNMENT_CENTER, int(BASE_W * sx), 12, C_TEXT)
+
+
+func _draw_drag_ghost(c: Control) -> void:
+	if not _drag_active or _drag_start_slot < 0 or _drag_start_slot >= 30:
+		return
+	var id := _slot_order[_drag_start_slot]
+	if id == "":
+		return
+	var side := 46.0 * _ui_scale / 0.66
+	var r := Rect2(_drag_mouse_pos - Vector2(side * 0.5, side * 0.5), Vector2(side, side))
+	c.draw_rect(r.grow(3.0), Color(0.08, 0.10, 0.12, 0.80), true)
+	c.draw_rect(r.grow(3.0), C_AMBER, false, 1.5)
+	var tex := _resolve_icon(id)
+	if tex != null:
+		c.draw_texture_rect(tex, r, false, Color(1, 1, 1, 0.92))
