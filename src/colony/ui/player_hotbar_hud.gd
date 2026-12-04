@@ -95,7 +95,7 @@ func _layout() -> void:
 	var w := BASE_W * _ui_scale
 	var h := BASE_H * _ui_scale
 	_canvas.size = Vector2(w, h + 22.0)
-	_canvas.position = Vector2((vp.x - w) * 0.5, vp.y - h - 54.0)
+	_canvas.position = Vector2((vp.x - w) * 0.5, vp.y - h - 26.0)
 
 
 func _process(delta: float) -> void:

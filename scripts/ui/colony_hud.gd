@@ -260,6 +260,10 @@ func draw_colonist_bar(
 	canvas.draw_string(font, Vector2(start_x + maxf(0.0, total_w * 0.5 - 56.0), top_y + card_h + 18.0), speed_label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, speed_col)
 
 func _draw_resource_icon(canvas: CanvasItem, kind: String, pos: Vector2) -> void:
+	var rtex := NeedsPanelRenderer.get_resource_icon(kind)
+	if rtex != null:
+		canvas.draw_texture_rect(rtex, Rect2(pos + Vector2(-2, -3), Vector2(18, 18)), false)
+		return
 	match kind:
 		"wood":
 			canvas.draw_rect(Rect2(pos + Vector2(1, 3), Vector2(10, 5)), Color("9e6b3b"))
@@ -301,9 +305,8 @@ func draw_resource_ledger(
 	var stock := ledger.get("stockpile", {}) as Dictionary
 	var used_cap := int(ledger.get("used", 0))
 	var total_cap := int(ledger.get("capacity", 0))
-	var bar_rect := Rect2(16, 10, 624, 40)
-	canvas.draw_rect(bar_rect, Color(0.04, 0.06, 0.07, 0.92))
-	canvas.draw_rect(bar_rect, Color(0.75, 0.62, 0.34, 0.60), false, 1.2)
+	var bar_rect := Rect2(14, 6, 628, 60)
+	NeedsPanelRenderer.draw_resource_ledger_frame(canvas, bar_rect)
 
 	var entries := [
 		["wood", "Wood", int(stock.get("wood", 0)), Color("d8a962")],
@@ -315,22 +318,37 @@ func draw_resource_ledger(
 		["ammo", "Ammo", int(stock.get("ammo", 0)), Color("f0c674")],
 		["cloth", "Cloth", int(stock.get("cloth", 0)), Color("d4b8e8")],
 	]
-	var rx := 24.0
+	var rx := 46.0
 	for item: Array in entries:
-		_draw_resource_icon(canvas, String(item[0]), Vector2(rx, 15.0))
+		_draw_resource_icon(canvas, String(item[0]), Vector2(rx, 19.0))
 		var val_str := str(int(item[2]))
-		canvas.draw_string(font, Vector2(rx + 15.0, 25.0), val_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, item[3] as Color)
-		rx += maxf(54.0, 26.0 + font.get_string_size(val_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x)
+		canvas.draw_string(font, Vector2(rx + 18.0, 29.0), val_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, item[3] as Color)
+		rx += maxf(64.0, 32.0 + font.get_string_size(val_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x)
 
-	var cap_txt := "Stockpile: %d/%d" % [used_cap, total_cap] if total_cap > 0 else "Paint Stockpile [P] to count loot"
-	var pwr_txt := ""
-	if power_mgr != null:
-		pwr_txt = " · %d/%dW" % [power_mgr.used_power_w, power_mgr.total_power_w] if power_mgr.grid_powered else " · NO PWR"
-	var sub_txt := "%s%s · Jobs: %d" % [cap_txt, pwr_txt, pending_jobs]
-	canvas.draw_string(font, Vector2(24.0, 43.0), sub_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("97aaa4") if total_cap > 0 else Color("e6a952"))
+	var cap_txt := "%d/%d" % [used_cap, total_cap] if total_cap > 0 else "Paint [P]"
+	var pwr_txt := ("%d/%dW" % [power_mgr.used_power_w, power_mgr.total_power_w] if power_mgr.grid_powered else "NO PWR") if power_mgr != null else "NO PWR"
+	var sx_cur := 46.0
+	var sy_cur := 47.0
+	var ic_st := NeedsPanelRenderer.get_hud_icon("stockpile_crate")
+	if ic_st != null:
+		canvas.draw_texture_rect(ic_st, Rect2(sx_cur, sy_cur - 12.0, 15.0, 15.0), false)
+		sx_cur += 19.0
+	canvas.draw_string(font, Vector2(sx_cur, sy_cur), cap_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("97aaa4") if total_cap > 0 else Color("e6a952"))
+	sx_cur += font.get_string_size(cap_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 14.0
+	var ic_pw := NeedsPanelRenderer.get_hud_icon("power_bolt")
+	if ic_pw != null:
+		canvas.draw_texture_rect(ic_pw, Rect2(sx_cur, sy_cur - 12.0, 15.0, 15.0), false)
+		sx_cur += 19.0
+	canvas.draw_string(font, Vector2(sx_cur, sy_cur), pwr_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("e6a952"))
+	sx_cur += font.get_string_size(pwr_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 14.0
+	var ic_jb := NeedsPanelRenderer.get_hud_icon("jobs_gear")
+	if ic_jb != null:
+		canvas.draw_texture_rect(ic_jb, Rect2(sx_cur, sy_cur - 12.0, 15.0, 15.0), false)
+		sx_cur += 19.0
+	canvas.draw_string(font, Vector2(sx_cur, sy_cur), "Jobs: %d" % pending_jobs, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("97aaa4"))
 	var map_cnt := int(stock.get("area_map", 0))
 	if map_cnt > 0:
-		var use_map_r := Rect2(548.0, 31.0, 82.0, 16.0)
+		var use_map_r := Rect2(520.0, 34.0, 82.0, 16.0)
 		canvas.draw_rect(use_map_r, Color(0.22, 0.24, 0.10, 0.95))
 		canvas.draw_rect(use_map_r, Color("ffe066"), false, 1.0)
 		canvas.draw_string(font, use_map_r.position + Vector2(6.0, 12.0), "Map x%d [M]" % map_cnt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("ffe066"))

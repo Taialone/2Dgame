@@ -3,6 +3,7 @@ extends RefCounted
 ## Base Development Milestones (Tiers 1 -> 3) giving clear survival goals and colony buffs.
 
 const Leadership = preload("res://src/colony/pawn/colony_leadership.gd")
+const NeedsPanelRenderer = preload("res://scripts/ui/needs_panel_renderer.gd")
 
 var current_tier: int = 1
 var looted_containers_count: int = 0
@@ -134,20 +135,25 @@ func draw_tracker(map: Node2D, font: Font, vp: Vector2) -> void:
 			map.colony_hud._tracker_panel_rect = Rect2()
 		return
 	var goals := get_goals(map)
-	var w := 248.0
-	var h := 26.0 + float(goals.size()) * 18.0 + 6.0
+	var w := 276.0
+	var h := 44.0 + float(goals.size()) * 20.0 + 14.0
 	var top_y := 16.0
 	if "colony_hud" in map and map.colony_hud != null and map.colony_hud._inspect_panel_rect.has_area():
 		top_y = map.colony_hud._inspect_panel_rect.end.y + 8.0
 	var pos := Vector2(vp.x - w - 16.0, top_y)
 	if "colony_hud" in map and map.colony_hud != null:
 		map.colony_hud._tracker_panel_rect = Rect2(pos, Vector2(w, h))
-	map.draw_rect(Rect2(pos, Vector2(w, h)), Color(0.03, 0.06, 0.07, 0.88))
-	map.draw_rect(Rect2(pos, Vector2(w, h)), Color("5c756c"), false, 1.0)
-	map.draw_string(font, pos + Vector2(10.0, 18.0), get_tier_title(), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("f5d27a"))
+	NeedsPanelRenderer.draw_quest_tracker_frame(map, Rect2(pos, Vector2(w, h)))
+	map.draw_string(font, pos + Vector2(20.0, 36.0), get_tier_title(), HORIZONTAL_ALIGNMENT_LEFT, int(w - 36.0), 11, Color("f5d27a"))
 	for i in goals.size():
 		var g: Dictionary = goals[i]
 		var done := bool(g.get("done", false))
-		var prefix := "[x] " if done else "[ ] "
 		var col := Color("7ad46e") if done else Color("d6ddd4")
-		map.draw_string(font, pos + Vector2(10.0, 36.0 + float(i) * 18.0), prefix + String(g["label"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, col)
+		var gy := 56.0 + float(i) * 20.0
+		var q_ic := NeedsPanelRenderer.get_hud_icon("quest_done" if done else "quest_todo")
+		if q_ic != null:
+			map.draw_texture_rect(q_ic, Rect2(pos + Vector2(20.0, gy - 13.0), Vector2(16.0, 16.0)), false)
+			map.draw_string(font, pos + Vector2(40.0, gy), String(g["label"]), HORIZONTAL_ALIGNMENT_LEFT, int(w - 56.0), 11, col)
+		else:
+			var prefix := "[x] " if done else "[ ] "
+			map.draw_string(font, pos + Vector2(20.0, gy), prefix + String(g["label"]), HORIZONTAL_ALIGNMENT_LEFT, int(w - 36.0), 11, col)

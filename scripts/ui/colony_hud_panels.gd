@@ -3,6 +3,7 @@ extends RefCounted
 
 const Exploration = preload("res://src/colony/director/colony_exploration.gd")
 const Leadership = preload("res://src/colony/pawn/colony_leadership.gd")
+const NeedsPanelRenderer = preload("res://scripts/ui/needs_panel_renderer.gd")
 ## Renders modal/side HUD panels: Work Priorities, Station Bills, Factions, Tech, and Join Offers.
 
 
@@ -269,32 +270,29 @@ static func draw_join_request_notification(hud: ColonyHud,
 	if cand == null:
 		hud._join_card_rect = Rect2()
 		return
-	var card_w := 312.0
-	var card_h := 102.0
+	var card_w := 326.0
+	var card_h := 114.0
 	var top_y := maxf(16.0, maxf(hud._inspect_panel_rect.end.y + 8.0, hud._tracker_panel_rect.end.y + 8.0))
 	top_y = minf(top_y, maxf(16.0, vp.y - card_h - 240.0))
 	hud._join_card_rect = Rect2(vp.x - card_w - 16.0, top_y, card_w, card_h)
-	canvas.draw_rect(hud._join_card_rect, Color(0.05, 0.08, 0.10, 0.94))
-	canvas.draw_rect(hud._join_card_rect, Color("ffd34d"), false, 1.5)
-	canvas.draw_string(font, hud._join_card_rect.position + Vector2(12, 20), "SURVIVOR DISCOVERED · JOIN REQUEST", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("ffd34d"))
+	NeedsPanelRenderer.draw_world_telemetry_frame(canvas, hud._join_card_rect)
+	canvas.draw_string(font, hud._join_card_rect.position + Vector2(18, 25), "SURVIVOR DISCOVERED · JOIN REQUEST", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("ffd34d"))
 	var info := "%s (%s)" % [cand.display_name, cand.role_title]
-	canvas.draw_string(font, hud._join_card_rect.position + Vector2(12, 39), info, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("f4f1de"))
+	canvas.draw_string(font, hud._join_card_rect.position + Vector2(18, 43), info, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("f4f1de"))
 	var req := cand.recruit_requirement
 	var req_txt := "Free to join" if req.is_empty() else "Needs %d Renown + %d %s" % [int(req.get("renown", 0)), int(req.get("item_count", 0)), String(req.get("item_type", "food"))]
 	var can_rec := Leadership.can_recruit(colonists)
 	if not can_rec:
 		req_txt = "Command Cap full (earn Renown)"
-	canvas.draw_string(font, hud._join_card_rect.position + Vector2(12, 56), req_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("c7dec5") if can_rec else Color("e05a47"))
+	canvas.draw_string(font, hud._join_card_rect.position + Vector2(18, 60), req_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("c7dec5") if can_rec else Color("e05a47"))
 
-	var acc_r := Rect2(hud._join_card_rect.position + Vector2(12, 68), Vector2(136, 24))
-	canvas.draw_rect(acc_r, Color(0.14, 0.28, 0.16, 0.95) if can_rec else Color(0.14, 0.16, 0.18, 0.90))
-	canvas.draw_rect(acc_r, Color("8bd48b") if can_rec else Color(0.45, 0.50, 0.52), false, 1.1)
-	canvas.draw_string(font, acc_r.position + Vector2(44, 16), "Accept", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("8bd48b") if can_rec else Color("97aaa4"))
+	var acc_r := Rect2(hud._join_card_rect.position + Vector2(18, 72), Vector2(138, 26))
+	NeedsPanelRenderer.draw_accept_button_frame(canvas, acc_r, not can_rec)
+	canvas.draw_string(font, acc_r.position + Vector2(0, 17), "Accept", HORIZONTAL_ALIGNMENT_CENTER, acc_r.size.x, 11, Color("c7f5b5") if can_rec else Color("97aaa4"))
 	hud._button_rects.append({"kind": "accept_wanderer_card", "pawn": cand, "rect": acc_r})
 
-	var dec_r := Rect2(hud._join_card_rect.position + Vector2(162, 68), Vector2(136, 24))
-	canvas.draw_rect(dec_r, Color(0.28, 0.10, 0.10, 0.95))
-	canvas.draw_rect(dec_r, Color("e05a47"), false, 1.1)
-	canvas.draw_string(font, dec_r.position + Vector2(42, 16), "Decline", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("e05a47"))
+	var dec_r := Rect2(hud._join_card_rect.position + Vector2(170, 72), Vector2(138, 26))
+	NeedsPanelRenderer.draw_decline_button_frame(canvas, dec_r)
+	canvas.draw_string(font, dec_r.position + Vector2(0, 17), "Decline", HORIZONTAL_ALIGNMENT_CENTER, dec_r.size.x, 11, Color("ffb4a8"))
 	hud._button_rects.append({"kind": "decline_wanderer_card", "pawn": cand, "rect": dec_r})
 

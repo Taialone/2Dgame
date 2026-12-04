@@ -35,55 +35,11 @@ static func draw_field_or_commander_bar(
 	var gap := 6.0
 
 	if not hud.commander_overlay_open:
-		var stance_idx := int(canvas.escort_stance) if ("escort_stance" in canvas) else 0
-		var stance_lbls: Array[String] = [GameI18n.t("stance_follow"), GameI18n.t("stance_hold"), GameI18n.t("stance_engage")]
-		var esc_count := 0
-		for cp: ColonistPawn in colonists:
-			if cp != null and cp.is_escort and not cp.downed:
-				esc_count += 1
-
-		var cmd_rect := Rect2(x, bar_y, 152.0, btn_h)
-		canvas.draw_rect(cmd_rect, Color(0.12, 0.22, 0.24, 0.94))
-		canvas.draw_rect(cmd_rect, Color("f5d27a"), false, 1.4)
-		canvas.draw_string(font, cmd_rect.position + Vector2(10, 19), GameI18n.t("hud_commander"), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("f5d27a"))
-		hud._button_rects.append({"rect": cmd_rect, "kind": "commander_overlay_toggle"})
-		x += 152.0 + gap
-
-		var esc_rect := Rect2(x, bar_y, 186.0, btn_h)
-		canvas.draw_rect(esc_rect, Color(0.08, 0.14, 0.16, 0.92))
-		canvas.draw_rect(esc_rect, Color("63e0e8"), false, 1.2)
-		canvas.draw_string(font, esc_rect.position + Vector2(10, 19), "%s: %s (%d)" % [GameI18n.t("hud_escort"), stance_lbls[clampi(stance_idx, 0, 2)], esc_count], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("63e0e8"))
-		hud._button_rects.append({"rect": esc_rect, "kind": "cycle_escort_stance"})
-		x += 186.0 + gap
-
-		var fac_rect := Rect2(x, bar_y, 108.0, btn_h)
-		canvas.draw_rect(fac_rect, Color(0.16, 0.22, 0.28, 0.95) if hud.show_factions_tab else Color(0.06, 0.09, 0.10, 0.92))
-		canvas.draw_rect(fac_rect, Color("f5d27a") if hud.show_factions_tab else Color(0.55, 0.65, 0.62, 0.55), false, 1.2)
-		canvas.draw_string(font, fac_rect.position + Vector2(10, 19), GameI18n.t("hud_enclaves"), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("f4f1de"))
-		hud._button_rects.append({"rect": fac_rect, "kind": "factions_toggle"})
-		x += 108.0 + gap
-
-		var set_rect := Rect2(x, bar_y, 88.0, btn_h)
+		var set_rect := Rect2(x, viewport_size.y - 44.0, 152.0, btn_h)
 		canvas.draw_rect(set_rect, Color(0.08, 0.12, 0.14, 0.92))
 		canvas.draw_rect(set_rect, Color("97aaa4"), false, 1.2)
-		canvas.draw_string(font, set_rect.position + Vector2(10, 19), GameI18n.t("hud_settings"), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("e0dfca"))
+		canvas.draw_string(font, set_rect.position + Vector2(12, 19), "[Esc] %s" % GameI18n.t("hud_settings"), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("e0dfca"))
 		hud._button_rects.append({"rect": set_rect, "kind": "open_settings"})
-		x += 88.0 + gap
-
-		var save_rect := Rect2(x, bar_y, 58.0, btn_h)
-		canvas.draw_rect(save_rect, Color(0.06, 0.12, 0.10, 0.92))
-		canvas.draw_rect(save_rect, Color("8bd48b"), false, 1.2)
-		canvas.draw_string(font, save_rect.position + Vector2(10, 19), GameI18n.t("hud_save"), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("8bd48b"))
-		hud._button_rects.append({"rect": save_rect, "kind": "save_game"})
-		x += 58.0 + gap
-
-		var load_rect := Rect2(x, bar_y, 58.0, btn_h)
-		canvas.draw_rect(load_rect, Color(0.06, 0.10, 0.14, 0.92))
-		canvas.draw_rect(load_rect, Color("63e0e8"), false, 1.2)
-		canvas.draw_string(font, load_rect.position + Vector2(10, 19), GameI18n.t("hud_load"), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("63e0e8"))
-		hud._button_rects.append({"rect": load_rect, "kind": "load_game"})
-		x += 58.0 + gap
-		hud.draw_skin_button_and_picker(canvas, font, viewport_size, colonists, x, bar_y, btn_h)
 		return true
 
 	# Commander Overlay: 4 high-level actions + Advanced RTS fallback

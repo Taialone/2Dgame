@@ -3,9 +3,10 @@ extends RefCounted
 ## Interactive bottom-right tactical minimap (192m x 192m North-up neighborhood radar).
 
 const Exploration = preload("res://src/colony/director/colony_exploration.gd")
+const NeedsPanelRenderer = preload("res://scripts/ui/needs_panel_renderer.gd")
 
-const WIDTH_PX := 210.0
-const HEIGHT_PX := 170.0
+const WIDTH_PX := 236.0
+const HEIGHT_PX := 180.0
 const HEADER_H := 20.0
 const TEX_RES := 96
 const METERS_PER_PX := 2.0 # 96 * 2.0 = 192m x 192m coverage
@@ -30,7 +31,12 @@ func get_rect(vp: Vector2) -> Rect2:
 
 func get_map_rect(vp: Vector2) -> Rect2:
 	var r := get_rect(vp)
-	return Rect2(r.position.x + 6.0, r.position.y + HEADER_H + 2.0, r.size.x - 12.0, r.size.y - HEADER_H - 8.0)
+	return Rect2(
+		r.position.x + r.size.x * 0.074,
+		r.position.y + r.size.y * 0.305,
+		r.size.x * 0.852,
+		r.size.y * 0.625
+	)
 
 
 func screen_to_world_pos(point: Vector2, map: Node2D, vp: Vector2) -> WorldPosition:
@@ -136,13 +142,11 @@ func draw(map: Node2D, font: Font, vp: Vector2) -> void:
 	_ensure_texture(map)
 	var r := get_rect(vp)
 	var mr := get_map_rect(vp)
-	map.draw_rect(r, Color(0.04, 0.06, 0.08, 0.90))
-	map.draw_rect(r, Color("4b6661"), false, 1.2)
+	NeedsPanelRenderer.draw_minimap_frame(map, r)
 	var zoom_txt := "MINIMAP · %.1fx" % float(map.zoom_level)
-	map.draw_string(font, r.position + Vector2(8.0, 15.0), zoom_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("c7dec5"))
+	map.draw_string(font, r.position + Vector2(r.size.x * 0.145, r.size.y * 0.258), zoom_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color("c7dec5"))
 	if _tex != null:
 		map.draw_texture_rect(_tex, mr, false)
-	map.draw_rect(mr, Color(0.25, 0.36, 0.34, 0.75), false, 1.0)
 
 	# Discovered POIs
 	if map.exploration != null:

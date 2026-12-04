@@ -4,6 +4,7 @@ extends RefCounted
 ## top-down debug fallback, and the core HUD telemetry / inspection overlay.
 
 const Exploration = preload("res://src/colony/director/colony_exploration.gd")
+const NeedsPanelRenderer = preload("res://scripts/ui/needs_panel_renderer.gd")
 
 const TOPDOWN_COLORS: Array[Color] = [
 	Color("5d6145"), # GRASS (blighted_grass)
@@ -96,11 +97,8 @@ static func draw_topdown_debug(
 static func draw_hud(map: Node2D, vp: Vector2, p_ck: ChunkKey) -> void:
 	if map.zombie_mgr.hit_flash_timer > 0.0:
 		map.draw_rect(Rect2(Vector2.ZERO, vp), Color(0.75, 0.12, 0.10, map.zombie_mgr.hit_flash_timer * 0.9))
-	map.draw_rect(Rect2(16, 54, 610, 148), Color(0.04, 0.06, 0.07, 0.88))
-	map.draw_rect(Rect2(16, 54, 610, 148), Color(0.85, 0.68, 0.38, 0.45), false, 1.0)
-	var pending := (map.sim.streamer as AsyncChunkStreamer).get_pending_count() if map.sim.streamer is AsyncChunkStreamer else 0
-	var commit_us := (map.sim.streamer as AsyncChunkStreamer).last_commit_usec if map.sim.streamer is AsyncChunkStreamer else 0
-	var indoor_txt := String(map.active_indoor_building.get("entity_id", "OUTDOOR"))
+	NeedsPanelRenderer.draw_world_telemetry_frame(map, Rect2(14, 68, 628, 114))
+	var indoor_txt := "INDOOR" if map.active_indoor_building.size() > 0 else "OUTDOOR"
 	var roof_labels := ["AUTO", "HIDDEN", "SHOWN"]
 	var vn_loc := ""
 	if map.use_national_map and map.sim.streamer.reader != null and "metadata" in map.sim.streamer.reader:
@@ -113,33 +111,31 @@ static func draw_hud(map: Node2D, vp: Vector2, p_ck: ChunkKey) -> void:
 		var p_loc: String = ("%s (%s)" % [map._hud_prov_name, p_gps]) if (map._hud_prov_name != "" and p_gps != "") else p_gps
 		var cam_gps: String = map.Coordinates.format_google_maps(map.camera_focus_world_pos, meta)
 		if p_loc != "" or cam_gps != "":
-			vn_loc = "GLOBAL: %s | Cam GPS: %s" % [p_loc, cam_gps]
-	var mode_label := "STRATEGIC WORLD MAP" if map.is_strategic_zoom() else ("ISOMETRIC PIXEL-ART" if map.isometric_mode else "TOP-DOWN DEBUG")
+			vn_loc = "GPS: %s | Cam: %s" % [p_loc, cam_gps]
+	var mode_label := "STRATEGIC MAP" if map.is_strategic_zoom() else ("ISOMETRIC" if map.isometric_mode else "TOP-DOWN")
 	var lines: Array[String] = [
-		"WORLD: %s | %s | Roof: %s | HP: %d" % [
-			"Global · Natural Earth + Live OSM" if map.use_national_map else "FIXTURE 128x128",
+		"%s · %s · Roof: %s · %s" % [
+			"GLOBAL 1:1" if map.use_national_map else "FIXTURE",
 			mode_label,
 			roof_labels[map.roof_mode],
-			map.zombie_mgr.player_hp,
-		],
-		"Pos: (%.2fm, %.2fm) | Chunk (%d,%d) | Bodies: %d | Zombies: %d | Commit: %.2fms" % [
-			float(map.sim.player_pos.east_mm) / 1000.0,
-			float(map.sim.player_pos.north_mm) / 1000.0,
-			p_ck.cx, p_ck.cy, map.chunk_bodies.size(), map.zombie_mgr.zombies.size(), float(commit_us) / 1000.0
-		],
-		"FloatingOrigin: (%dmm, %dmm) Shifts=%d | Pending: %d | Building: %s" % [
-			map.sim.floating_origin.origin_east_mm,
-			map.sim.floating_origin.origin_north_mm,
-			map.sim.floating_origin.shift_count,
-			pending,
 			indoor_txt,
 		],
-		"Inventory (%d): %s" % [map.sim.player_inventory.size(), ", ".join(PackedStringArray(map.sim.player_inventory))],
+		"Zombies nearby: %d | Pos: (%.0fm, %.0fm)" % [
+			map.zombie_mgr.zombies.size(),
+			float(map.sim.player_pos.east_mm) / 1000.0,
+			float(map.sim.player_pos.north_mm) / 1000.0,
+		],
 	]
 	if vn_loc != "":
 		lines.append(vn_loc)
+	var row_icons := ["roof_indoor", "zombie_count", "gps_pin"]
 	for i in lines.size():
-		map.draw_string(map.font, Vector2(28, 75 + i * 23), lines[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("8bd48b") if i == 4 else (Color("e0dfca") if i > 0 else Color("d8ae62")))
+		var col := Color("8bd48b") if i == 2 else (Color("e0dfca") if i == 1 else Color("d8ae62"))
+		var ry := 102.0 + float(i) * 24.0
+		var r_ic := NeedsPanelRenderer.get_hud_icon(row_icons[mini(i, row_icons.size() - 1)])
+		if r_ic != null:
+			map.draw_texture_rect(r_ic, Rect2(36.0, ry - 14.0, 18.0, 18.0), false)
+		map.draw_string(map.font, Vector2(60.0, ry), lines[i], HORIZONTAL_ALIGNMENT_LEFT, 558, 12, col)
 
 	map.colony_hud._inspect_panel_rect = Rect2()
 	if not map.last_inspection.is_empty():
@@ -188,9 +184,8 @@ static func draw_hud(map: Node2D, vp: Vector2, p_ck: ChunkKey) -> void:
 			var col_line: Color = Color("8bd48b") if (ilines[j].begins_with("Storage") or ilines[j].begins_with("Stockpile") or ilines[j].begins_with("Colony") or ilines[j].begins_with("GPS")) else (Color("63e0e8") if j == 0 else Color("e0dfca"))
 			map.draw_string(map.font, Vector2(vp.x - 446, 40 + j * 24), ilines[j], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, col_line)
 
-	map.draw_rect(Rect2(16, vp.y - 48, vp.x - 32, 30), Color(0.04, 0.06, 0.07, 0.88))
-	map.draw_string(map.font, Vector2(28, vp.y - 28), map.last_event_msg, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("97aaa4"))
-	map.draw_string(map.font, Vector2(28, vp.y - 54), "Left-click: Select · Right-click: Move/Work/Attack · WASD: Camera · L: Leader/Auto · B: Build · Tab: Work · Space: Pause · Q/F: Rotate · E: Enter", HORIZONTAL_ALIGNMENT_LEFT, -1, 13)
+	if map.last_event_msg != "":
+		map.draw_string(map.font, Vector2(178, vp.y - 25), map.last_event_msg, HORIZONTAL_ALIGNMENT_LEFT, 400, 11, Color("97aaa4"))
 
 
 static func ensure_national_map_texture(map: Node2D) -> void:

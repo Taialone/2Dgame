@@ -115,6 +115,29 @@ func setup(parent: Node2D) -> void:
 	lang_row.add_child(_en_btn)
 	lang_row.add_child(_vi_btn)
 	_settings_box.add_child(lang_row)
+
+	var quick_row := HBoxContainer.new()
+	quick_row.add_theme_constant_override("separation", 6)
+	for spec: Array in [
+		["Chỉ Huy [B]", func(): close(); if _map != null and "colony_hud" in _map: _map.colony_hud.commander_overlay_open = not _map.colony_hud.commander_overlay_open; _map.queue_redraw()],
+		["Hộ Tống [Q]", func(): if _map != null and _map.has_method("cycle_escort_stance"): _map.cycle_escort_stance(); _map.queue_redraw()],
+		["Khu Dân Cư", func(): close(); if _map != null and "colony_hud" in _map: _map.colony_hud.show_factions_tab = not _map.colony_hud.show_factions_tab; _map.queue_redraw()],
+		["Lưu", func(): _on_save_pressed()],
+		["Tải", func(): _on_load_pressed()],
+	]:
+		var qb := Button.new()
+		qb.text = String(spec[0])
+		qb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		qb.pressed.connect(spec[1] as Callable)
+		quick_row.add_child(qb)
+	_settings_box.add_child(quick_row)
+
+	var controls_lbl := Label.new()
+	controls_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	controls_lbl.add_theme_font_size_override("font_size", 11)
+	controls_lbl.text = "Phím tắt: 1-0 Chọn Hotbar · U Dùng/Trang bị · E Vào nhà/Lục đồ · WASD Camera · L Leader/Auto · B Chỉ Huy · Q Hộ tống · Space Tạm dừng"
+	_settings_box.add_child(controls_lbl)
+
 	_back_btn = Button.new()
 	_back_btn.pressed.connect(_on_settings_back)
 	_settings_box.add_child(_back_btn)

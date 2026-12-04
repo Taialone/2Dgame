@@ -3,6 +3,8 @@ extends RefCounted
 ## Project Zomboid-style container & furniture inspection panel.
 ## Shows items inside hovered or nearby interior furniture/crates and marks looted containers.
 
+const NeedsPanelRenderer = preload("res://scripts/ui/needs_panel_renderer.gd")
+
 const PROP_LABELS: Dictionary = {
 	"fridge": "Refrigerator",
 	"shelf": "Storage Shelf",
@@ -93,13 +95,13 @@ static func draw_container_panel(map: Node2D, font: Font, vp: Vector2) -> void:
 		item_names.append(String(it).capitalize())
 	var body_txt := "Already searched & emptied" if looted else (", ".join(item_names) if not item_names.is_empty() else "Misc Supplies")
 
-	var w := 256.0
-	var h := 78.0
+	var w := 284.0
+	var h := 88.0
 	var pos := Vector2(vp.x - w - 16.0, vp.y - h - 228.0)
-	map.draw_rect(Rect2(pos, Vector2(w, h)), Color(0.03, 0.06, 0.07, 0.94))
-	map.draw_rect(Rect2(pos, Vector2(w, h)), status_col, false, 1.2)
-	map.draw_string(font, pos + Vector2(10.0, 19.0), lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("e8ebd8"))
-	map.draw_string(font, pos + Vector2(w - 76.0, 19.0), status_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, status_col)
-	map.draw_string(font, pos + Vector2(10.0, 41.0), body_txt, HORIZONTAL_ALIGNMENT_LEFT, int(w - 20.0), 11, Color("b8c4bc") if not looted else Color("6e7775"))
+	var rect := Rect2(pos, Vector2(w, h))
+	NeedsPanelRenderer.draw_world_telemetry_frame(map, rect)
+	map.draw_string(font, pos + Vector2(18.0, 25.0), lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("e8ebd8"))
+	map.draw_string(font, pos + Vector2(w - 86.0, 25.0), status_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, status_col)
+	map.draw_string(font, pos + Vector2(18.0, 46.0), body_txt, HORIZONTAL_ALIGNMENT_LEFT, int(w - 36.0), 11, Color("b8c4bc") if not looted else Color("6e7775"))
 	var hint := "[E] Loot (Direct) · Right-Click: Scavenge" if not looted else "Container empty"
-	map.draw_string(font, pos + Vector2(10.0, 63.0), hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("63e0e8") if not looted else Color("6e7775"))
+	map.draw_string(font, pos + Vector2(18.0, 68.0), hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("63e0e8") if not looted else Color("6e7775"))
