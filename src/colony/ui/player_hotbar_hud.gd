@@ -336,8 +336,56 @@ func select_slot(idx: int) -> void:
 	_canvas.queue_redraw()
 
 
+func _quick_move_slot(src_slot: int) -> void:
+	if src_slot < 0 or src_slot >= 30 or _slot_order[src_slot] == "":
+		return
+	var start_dst := 10 if src_slot < 10 else 0
+	var end_dst := 30 if src_slot < 10 else 10
+	for dst in range(start_dst, end_dst):
+		if _slot_order[dst] == "":
+			_swap_slots(src_slot, dst)
+			return
+
+
+func _drop_hovered_item() -> bool:
+	if _map == null or not ("sim" in _map) or _map.sim == null:
+		return false
+	var slot_idx := -1
+	if _backpack_open and _bag_canvas != null:
+		var bi := BackpackPanelRenderer.hit_test(_bag_canvas.size, _bag_canvas.get_local_mouse_position())
+		if bi >= 0 and bi < _all_stacks.size() and not _all_stacks[bi].is_empty():
+			slot_idx = 10 + bi
+	if slot_idx < 0 and _canvas != null:
+		var hi := _hit_test(_canvas.get_local_mouse_position())
+		if hi >= 0 and hi < _stacks.size() and not _stacks[hi].is_empty():
+			slot_idx = hi
+	if slot_idx < 0 or _slot_order[slot_idx] == "":
+		return false
+	var id := _slot_order[slot_idx]
+	var pawn: ColonistPawn = _map.get_direct_controlled_pawn() if _map.has_method("get_direct_controlled_pawn") else (_map.pawn if "pawn" in _map else null)
+	if pawn == null:
+		return false
+	_consume_one(id)
+	if pawn.equipped_weapon == id.to_lower() and int(_current_counts().get(id, 0)) <= 0:
+		pawn.equip_item("weapon", "")
+	_map.sim.spawn_ground_item(id, 1, pawn.get_tile_coords(), pawn.pos.floor_id)
+	_map.last_event_msg = "%s dropped %s" % [pawn.display_name, id.capitalize()]
+	_sync_inventory(true)
+	_map.queue_redraw()
+	return true
+
+
 func _input(event: InputEvent) -> void:
-	if not visible or _drag_start_slot < 0:
+	if not visible:
+		return
+	if event is InputEventKey and event.pressed and not event.echo:
+		var kev := event as InputEventKey
+		if kev.keycode == KEY_Q and _map != null and not _map.commander_mode:
+			if not (_map.has_method("is_modal_ui_open") and _map.is_modal_ui_open()):
+				if _drop_hovered_item():
+					get_viewport().set_input_as_handled()
+					return
+	if _drag_start_slot < 0:
 		return
 	if event is InputEventMouseMotion:
 		var mpos := (event as InputEventMouseMotion).position
@@ -416,10 +464,13 @@ func _handle_input(event: InputEvent) -> void:
 			return
 		if mb.button_index == MOUSE_BUTTON_LEFT:
 			if idx < _stacks.size() and not _stacks[idx].is_empty():
-				_drag_start_slot = idx
-				_drag_active = false
-				_drag_press_pos = _canvas.position + mb.position
-				_drag_mouse_pos = _drag_press_pos
+				if mb.shift_pressed:
+					_quick_move_slot(idx)
+				else:
+					_drag_start_slot = idx
+					_drag_active = false
+					_drag_press_pos = _canvas.position + mb.position
+					_drag_mouse_pos = _drag_press_pos
 			else:
 				select_slot(idx)
 			get_viewport().set_input_as_handled()
@@ -443,10 +494,13 @@ func _handle_backpack_input(event: InputEvent) -> void:
 			return
 		if mb.button_index == MOUSE_BUTTON_LEFT:
 			if idx < _all_stacks.size() and not _all_stacks[idx].is_empty():
-				_drag_start_slot = 10 + idx
-				_drag_active = false
-				_drag_press_pos = _bag_canvas.position + mb.position
-				_drag_mouse_pos = _drag_press_pos
+				if mb.shift_pressed:
+					_quick_move_slot(10 + idx)
+				else:
+					_drag_start_slot = 10 + idx
+					_drag_active = false
+					_drag_press_pos = _bag_canvas.position + mb.position
+					_drag_mouse_pos = _drag_press_pos
 			get_viewport().set_input_as_handled()
 		elif mb.button_index == MOUSE_BUTTON_RIGHT:
 			if idx < _all_stacks.size() and not _all_stacks[idx].is_empty():

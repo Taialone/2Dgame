@@ -57,11 +57,11 @@ static func draw_panel(
 	var header_txt := "BACKPACK · %d/20" % mini(20, filled_count)
 	c.draw_string(font, Vector2(sz.x * 0.21, sz.y * 0.136), header_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, maxi(14, int(round(sz.y * 0.040))), C_AMBER)
 
-	var hint_txt := "Drag: Move · Click: Use · [B] Close"
+	var hint_txt := "Drag / Shift+Click: Move · [Q] Drop"
 	if hover_idx >= 0 and hover_idx < stacks.size() and not stacks[hover_idx].is_empty():
 		var hid := String(stacks[hover_idx]["id"]).capitalize()
 		var hcnt := int(stacks[hover_idx]["count"])
-		hint_txt = "%s ×%d · Drag: Move · Click: Use" % [hid, hcnt]
+		hint_txt = "%s ×%d · Shift+Click: Move · [Q] Drop" % [hid, hcnt]
 	c.draw_string(font, Vector2(sz.x * 0.49, sz.y * 0.136), hint_txt, HORIZONTAL_ALIGNMENT_LEFT, sz.x * 0.43, maxi(11, int(round(sz.y * 0.028))), C_MUTED)
 
 	for i in range(20):
